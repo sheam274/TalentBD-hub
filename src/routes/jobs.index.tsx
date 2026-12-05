@@ -91,6 +91,8 @@ function Jobs() {
   // Search only runs when the user presses Enter or clicks the Search button.
   const [showSuggest, setShowSuggest] = useState(false);
   const [activeSuggest, setActiveSuggest] = useState(-1);
+  const [liveFeedNear, setLiveFeedNear] = useState(false);
+  const liveFeedRef = useRef<HTMLElement | null>(null);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
@@ -146,6 +148,28 @@ function Jobs() {
   }, [search, category, location, exp, type, remote]);
 
   const remoteCat = category ? REMOTIVE_CATEGORY[category] : undefined;
+  useEffect(() => {
+    if (debouncedSearch) setLiveFeedNear(true);
+  }, [debouncedSearch]);
+  useEffect(() => {
+    const section = liveFeedRef.current;
+    if (!section) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setLiveFeedNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setLiveFeedNear(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "500px" },
+    );
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
   const remoteQ = useQuery({
     queryKey: ["remotive-jobs", debouncedSearch, remoteCat ?? ""],
     queryFn: () =>
@@ -157,8 +181,7 @@ function Jobs() {
         },
       }),
     staleTime: 5 * 60_000,
-    // Always fetch — Arbeitnow returns both remote and on-site listings
-    enabled: true,
+    enabled: liveFeedNear,
   });
 
   // Infinite scroll for the live remote feed
@@ -167,10 +190,6 @@ function Jobs() {
   // Reset to page 1 whenever any filter that affects the live feed changes.
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-    // Scroll the live feed back to the top so users see fresh page-1 results.
-    if (typeof window !== "undefined") {
-      document.getElementById("live-remote-feed")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
   }, [debouncedSearch, category, remoteCat, remote]);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
@@ -614,7 +633,7 @@ function Jobs() {
       </section>
 
       {/* Live Remote Jobs — pulled live from Remotive public API */}
-      <section id="live-remote-feed" className="mt-12 scroll-mt-24">
+      <section ref={liveFeedRef} id="live-remote-feed" className="mt-12 scroll-mt-24">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <h2 className="text-xl font-bold flex items-center gap-2">
             <Globe className="size-5" style={{ color: "var(--color-primary)" }} />

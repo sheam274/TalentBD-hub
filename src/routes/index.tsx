@@ -1,14 +1,12 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
 import { ScrollReveal } from "@/components/ScrollReveal";
 import { CtaButton } from "@/components/CtaButton";
+import { SITE_URL } from "@/lib/site-config";
 import { ArrowRight, Code2, Bolt, HardHat, Landmark, Palette, Megaphone, GraduationCap } from "lucide-react";
 import pathaoAsset from "@/assets/partners/pathao.png.asset.json";
 import brainstationAsset from "@/assets/partners/brainstation.png.asset.json";
 import bkashAsset from "@/assets/partners/bkash.png.asset.json";
 import grameenphoneAsset from "@/assets/partners/grameenphone.png.asset.json";
-import learningVideoAsset from "@/assets/learning-modules.mp4.asset.json";
-import heroVideoAsset from "@/assets/hero-talent.mp4.asset.json";
 
 const PARTNER_LOGOS = [
   { name: "Pathao", url: pathaoAsset.url },
@@ -24,7 +22,10 @@ export const Route = createFileRoute("/")({
       { name: "description", content: "TalentBD is Bangladesh's learn-and-earn platform: courses, certifications, CV builder, ATS parser, and a local + global jobs marketplace." },
       { property: "og:title", content: "TalentBD" },
       { property: "og:description", content: "Build skills. Earn credentials. Land the job." },
+      { property: "og:url", content: SITE_URL },
+      { name: "twitter:card", content: "summary" },
     ],
+    links: [{ rel: "canonical", href: SITE_URL }],
   }),
   component: Landing,
 });
@@ -57,30 +58,6 @@ const LEARNING_MODULES = [
 ];
 
 function Landing() {
-  const heroVideoRef = useRef<HTMLVideoElement | null>(null);
-  const [heroVideoSrc, setHeroVideoSrc] = useState<string | null>(null);
-  const [heroVideoReady, setHeroVideoReady] = useState(false);
-
-  useEffect(() => {
-    const el = heroVideoRef.current;
-    if (!el) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setHeroVideoSrc(heroVideoAsset.url);
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setHeroVideoSrc(heroVideoAsset.url);
-          io.disconnect();
-        }
-      },
-      { rootMargin: "200px" },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-
   return (
     <div className="page-enter bg-background">
       {/* Hero — Ink Ambient Glow (premium dark) */}
@@ -174,69 +151,28 @@ function Landing() {
               </nav>
             </div>
 
-            {/* Right — borderless video, blended into hero */}
-            <div className="relative mx-auto w-full max-w-[440px] sm:max-w-[500px] aspect-[16/9] sm:aspect-[2/1] lg:aspect-[5/4] lg:max-w-none lg:h-full">
-              <video
-                ref={heroVideoRef}
-                {...(heroVideoSrc ? { src: heroVideoSrc } : {})}
-                autoPlay
-                muted
-                loop
-                playsInline
-                preload="none"
-                aria-label="Bangladeshi professionals learning and working"
-                className={`absolute inset-0 size-full object-cover [object-position:50%_35%] sm:[object-position:50%_45%] lg:[object-position:50%_50%] transition-opacity duration-500 ${heroVideoReady ? "opacity-100" : "opacity-0"}`}
-                onCanPlay={() => setHeroVideoReady(true)}
-                onLoadedMetadata={(e) => {
-                  const v = e.currentTarget;
-                  v.playbackRate = 1;
-                  // Skip the last frame to avoid the freeze-frame pause before loop restart
-                  const trim = 0.15;
-                  const onTime = () => {
-                    if (v.duration && v.currentTime >= v.duration - trim) {
-                      v.currentTime = 0.05;
-                      v.play().catch(() => {});
-                    }
-                  };
-                  v.addEventListener("timeupdate", onTime);
-                }}
-                style={{
-                  WebkitMaskImage:
-                    "radial-gradient(ellipse at center, #000 40%, rgba(0,0,0,0.6) 70%, transparent 100%)",
-                  maskImage:
-                    "radial-gradient(ellipse at center, #000 40%, rgba(0,0,0,0.6) 70%, transparent 100%)",
-                }}
-              />
-              {/* Loading skeleton — shown until video can play */}
-              {!heroVideoReady && (
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 animate-pulse"
-                  style={{
-                    background:
-                      "linear-gradient(135deg, rgba(254,82,82,0.18), rgba(255,182,6,0.18) 60%, rgba(17,17,39,0.10))",
-                    WebkitMaskImage:
-                      "radial-gradient(ellipse at center, #000 40%, rgba(0,0,0,0.6) 70%, transparent 100%)",
-                    maskImage:
-                      "radial-gradient(ellipse at center, #000 40%, rgba(0,0,0,0.6) 70%, transparent 100%)",
-                  }}
-                />
-              )}
-              {/* Warm glow that bleeds into the hero background */}
-              <div
-                className="pointer-events-none absolute -inset-10 -z-10 blur-3xl"
-                style={{
-                  background:
-                    "radial-gradient(circle at 50% 50%, rgba(254,82,82,0.25), transparent 60%)",
-                }}
-              />
-              <div
-                className="pointer-events-none absolute inset-0"
-                style={{
-                  background:
-                    "linear-gradient(135deg, rgba(254,82,82,0.10), transparent 40%, rgba(255,182,6,0.12))",
-                }}
-              />
+            {/* Lightweight career preview; no large autoplay video or external media request. */}
+            <div className="relative mx-auto flex min-h-64 w-full max-w-[560px] items-center justify-center overflow-hidden rounded-[2rem] border border-white/70 bg-gradient-to-br from-[#fff7ee] via-[#ffe4d2] to-[#ffd2c4] p-5 shadow-xl sm:min-h-80 sm:p-8 lg:min-h-[440px]">
+              <div aria-hidden="true" className="absolute inset-0 opacity-40" style={{ backgroundImage: "radial-gradient(rgba(17,17,39,.2) 1px, transparent 1px)", backgroundSize: "24px 24px" }} />
+              <div className="relative w-full max-w-sm rounded-3xl border border-white/80 bg-white/90 p-5 shadow-2xl sm:p-7">
+                <div className="flex items-center justify-between gap-3 border-b border-border pb-4">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[.18em] text-primary">Your next step</p>
+                    <h2 className="mt-1 text-xl font-bold sm:text-2xl">A career that moves forward</h2>
+                  </div>
+                  <div className="inline-flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary"><GraduationCap className="size-6" /></div>
+                </div>
+                <div className="mt-5 space-y-3">
+                  {["Build job-ready skills", "Create a standout CV", "Find roles that fit"].map((step, index) => (
+                    <div key={step} className="flex items-center gap-3 rounded-xl bg-[#fff8f4] p-3">
+                      <span className="inline-flex size-8 items-center justify-center rounded-full bg-primary text-sm font-bold text-white">{index + 1}</span>
+                      <span className="text-sm font-semibold text-[var(--eduma-ink)]">{step}</span>
+                      <ArrowRight className="ml-auto size-4 text-primary" />
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-5 flex items-center gap-2 text-xs font-semibold text-muted-foreground"><span className="size-2 rounded-full bg-green-500" /> Personalized for Bangladesh and global opportunities</div>
+              </div>
             </div>
           </div>
 
@@ -369,30 +305,22 @@ function Landing() {
               <span className="h-[2px] flex-1 bg-border" />
             </h3>
             <div className="grid grid-cols-1 overflow-hidden rounded-3xl border border-border bg-white shadow-sm md:grid-cols-2">
-              {/* Left — module preview video */}
+              {/* Left — module preview */}
               <div
-                className="relative aspect-video w-full overflow-hidden md:aspect-auto md:h-full md:min-h-[320px]"
-                style={{ background: "linear-gradient(135deg, var(--eduma-ink), var(--eduma-navy))" }}
+                className="relative flex aspect-video w-full items-center justify-center overflow-hidden md:aspect-auto md:h-full md:min-h-[320px]"
+                style={{ background: "radial-gradient(circle at 75% 15%, rgba(255,182,6,.35), transparent 30%), linear-gradient(135deg, var(--eduma-ink), var(--eduma-navy))" }}
               >
-                <video
-                  src={learningVideoAsset.url}
-                  autoPlay
-                  muted
-                  loop
-                  playsInline
-                  preload="metadata"
-                  aria-label="Learning modules preview"
-                  className="absolute inset-0 size-full object-cover"
-                />
+                <div aria-hidden="true" className="absolute inset-0 opacity-20" style={{ backgroundImage: "linear-gradient(rgba(255,255,255,.25) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.25) 1px, transparent 1px)", backgroundSize: "32px 32px" }} />
                 <div
                   className="pointer-events-none absolute inset-0"
-                  style={{ background: "linear-gradient(to top, rgba(11,16,32,0.85), rgba(11,16,32,0.15) 55%, transparent)" }}
+                  style={{ background: "linear-gradient(to top, rgba(11,16,32,0.85), transparent 75%)" }}
                 />
-                <div className="absolute inset-x-0 bottom-0 z-10 flex items-center gap-3 p-5 sm:p-6">
-                  <div className="inline-flex size-12 shrink-0 items-center justify-center rounded-xl bg-white/15 backdrop-blur-md ring-1 ring-white/25">
-                    <GraduationCap className="size-6 text-white" />
+                <div className="relative z-10 flex flex-col items-center gap-4 p-5 text-center">
+                  <div className="inline-flex size-20 items-center justify-center rounded-3xl bg-white/10 text-white ring-1 ring-white/20"><GraduationCap className="size-10" /></div>
+                  <div>
+                    <p className="text-xl font-bold text-white sm:text-2xl">Learn • Build • Earn</p>
+                    <p className="mt-1 text-sm text-white/75">Practical paths from skills to opportunity</p>
                   </div>
-                  <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-white/85 sm:text-xs">Learn • Build • Earn</p>
                 </div>
               </div>
 

@@ -159,26 +159,27 @@ export function SiteHeader() {
           <Link to="/" className="rounded-md px-3 py-1.5 text-sm font-medium text-white hover:bg-accent hover:text-accent-foreground transition" activeProps={{ style: { color: "#fff", textDecoration: "underline", textDecorationColor: "var(--color-accent)", textDecorationThickness: "3px", textUnderlineOffset: "6px" } }} activeOptions={{ exact: true }}>Home</Link>
           {baseNav.map((item) => (
             <div key={item.label} className="relative" onMouseEnter={() => setHover(item.label)} onMouseLeave={() => setHover(null)}>
-              <a
-                href={item.to}
+              <Link
+                to={item.to as never}
                 className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium text-white hover:bg-accent hover:text-accent-foreground transition ${isParentActive(item.children) ? activeParentCls : ""}`}
               >
                 {item.label}
                 {item.children && <ChevronDown className="size-3.5 opacity-70" />}
-              </a>
+              </Link>
               {item.children && hover === item.label && (
                 <div className="absolute left-0 top-full pt-2 z-50">
                   <div className="min-w-[260px] rounded-xl border border-border bg-popover p-2 shadow-2xl text-popover-foreground">
                     {item.children.map((c) => (
-                      <a
+                      <Link
                         key={c.to + c.label}
-                        href={c.to}
+                        to={c.to as never}
+                        preload="intent"
                         aria-current={isChildActive(c.to) ? "page" : undefined}
                         className={`block rounded-lg px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground ${isChildActive(c.to) ? activeChildCls : ""}`}
                       >
                         <div className="font-semibold">{c.label}</div>
                         {c.desc && <div className="text-xs text-muted-foreground">{c.desc}</div>}
-                      </a>
+                      </Link>
                     ))}
                   </div>
                 </div>
@@ -190,17 +191,17 @@ export function SiteHeader() {
           )}
           {user && isEmployer && (
             <div className="relative" onMouseEnter={() => setHover("Employer")} onMouseLeave={() => setHover(null)}>
-              <a href="/employer/dashboard" className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium text-white hover:bg-accent hover:text-accent-foreground transition">
+              <Link to="/employer/dashboard" className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium text-white hover:bg-accent hover:text-accent-foreground transition">
                 Employer <ChevronDown className="size-3.5 opacity-70" />
-              </a>
+              </Link>
               {hover === "Employer" && (
                 <div className="absolute left-0 top-full pt-2 z-50">
                   <div className="min-w-[260px] rounded-xl border border-border bg-popover p-2 shadow-2xl text-popover-foreground">
                     {employerNav.children?.map((c) => (
-                      <a key={c.to + c.label} href={c.to} className="block rounded-lg px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground">
+                      <Link key={c.to + c.label} to={c.to as never} preload="intent" className="block rounded-lg px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground">
                         <div className="font-semibold">{c.label}</div>
                         {c.desc && <div className="text-xs text-muted-foreground">{c.desc}</div>}
-                      </a>
+                      </Link>
                     ))}
                   </div>
                 </div>
@@ -209,17 +210,17 @@ export function SiteHeader() {
           )}
           {user && isAdmin && (
             <div className="relative" onMouseEnter={() => setHover("Admin")} onMouseLeave={() => setHover(null)}>
-              <a href="/admin/dashboard" className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium text-white hover:bg-accent hover:text-accent-foreground transition">
+              <Link to="/admin/dashboard" className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium text-white hover:bg-accent hover:text-accent-foreground transition">
                 <ShieldCheck className="size-3.5" /> Admin <ChevronDown className="size-3.5 opacity-70" />
-              </a>
+              </Link>
               {hover === "Admin" && (
                 <div className="absolute left-0 top-full pt-2 z-50">
                   <div className="min-w-[260px] rounded-xl border border-border bg-popover p-2 shadow-2xl text-popover-foreground">
                     {adminNav.children?.map((c) => (
-                      <a key={c.to + c.label} href={c.to} className="block rounded-lg px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground">
+                      <Link key={c.to + c.label} to={c.to as never} preload="intent" className="block rounded-lg px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground">
                         <div className="font-semibold">{c.label}</div>
                         {c.desc && <div className="text-xs text-muted-foreground">{c.desc}</div>}
-                      </a>
+                      </Link>
                     ))}
                   </div>
                 </div>
@@ -281,9 +282,9 @@ export function SiteHeader() {
               <div key={item.label} className="border-t border-white/10 pt-2 mt-1">
                 <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white/85">{item.label}</div>
                 {(item.children ?? [{ to: item.to, label: item.label }]).map((c) => (
-                  <a key={c.to + c.label} href={c.to} onClick={() => setOpen(false)} aria-current={isChildActive(c.to) ? "page" : undefined} className={`block rounded-md px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground ${isChildActive(c.to) ? activeChildCls : ""}`}>
+                  <Link key={c.to + c.label} to={c.to as never} onClick={() => setOpen(false)} aria-current={isChildActive(c.to) ? "page" : undefined} className={`block rounded-md px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground ${isChildActive(c.to) ? activeChildCls : ""}`}>
                     {c.label}
-                  </a>
+                  </Link>
                 ))}
               </div>
             ))}
@@ -294,9 +295,9 @@ export function SiteHeader() {
                   <div className="border-t border-white/10 pt-2 mt-1">
                     <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white/85">Employer</div>
                     {employerNav.children?.map((c) => (
-                      <a key={c.to + c.label} href={c.to} onClick={() => setOpen(false)} className="block rounded-md px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground">
+                      <Link key={c.to + c.label} to={c.to as never} onClick={() => setOpen(false)} className="block rounded-md px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground">
                         {c.label}
-                      </a>
+                      </Link>
                     ))}
                   </div>
                 )}
@@ -304,9 +305,9 @@ export function SiteHeader() {
                   <div className="border-t border-white/10 pt-2 mt-1">
                     <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white/85 flex items-center gap-1"><ShieldCheck className="size-3" /> Admin</div>
                     {adminNav.children?.map((c) => (
-                      <a key={c.to + c.label} href={c.to} onClick={() => setOpen(false)} className="block rounded-md px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground">
+                      <Link key={c.to + c.label} to={c.to as never} onClick={() => setOpen(false)} className="block rounded-md px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground">
                         {c.label}
-                      </a>
+                      </Link>
                     ))}
                   </div>
                 )}

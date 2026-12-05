@@ -51,6 +51,10 @@ function createSupabaseClient() {
       storage: typeof window !== 'undefined' ? localStorage : undefined,
       persistSession: true,
       autoRefreshToken: true,
+      // Use the authorization-code flow so OAuth callbacks carry a short-lived
+      // code instead of bearer tokens in the URL fragment.
+      flowType: 'pkce',
+      detectSessionInUrl: true,
     }
   });
 }

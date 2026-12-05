@@ -185,7 +185,7 @@ export const listRemoteJobsExternal = createServerFn({ method: "GET" })
       remoteokP,
       museP,
     ]);
-    let combined = [...cached, ...remotive, ...arbeitnow, ...remoteok, ...muse].filter((j) => j.url);
+    const combined = [...cached, ...remotive, ...arbeitnow, ...remoteok, ...muse].filter((j) => j.url);
 
     // Dedupe by id (cached first wins).
     const seen = new Set<string>();

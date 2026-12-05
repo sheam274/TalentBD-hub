@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type {} from "@tanstack/react-start";
+import { SITE_URL } from "@/lib/site-config";
 
-const BASE_URL = "https://talentbd.lovable.app";
+const BASE_URL = SITE_URL;
 
 interface SitemapEntry {
   path: string;
@@ -21,7 +22,6 @@ export const Route = createFileRoute("/sitemap.xml")({
           { path: "/career-advice/ngo-jobs", changefreq: "monthly", priority: "0.7" },
           { path: "/interview-prep", changefreq: "monthly", priority: "0.7" },
           { path: "/salaries", changefreq: "weekly", priority: "0.6" },
-          { path: "/auth", changefreq: "yearly", priority: "0.3" },
         ];
 
         const urls = entries.map((e) =>

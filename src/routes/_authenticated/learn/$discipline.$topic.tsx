@@ -41,10 +41,10 @@ function Topic() {
   const progressKey = `learn:progress:${discipline}:${topic}`;
   const [done, setDone] = useState<Record<string, boolean>>({});
   useEffect(() => {
-    try { const raw = localStorage.getItem(progressKey); if (raw) setDone(JSON.parse(raw)); } catch {}
+    try { const raw = localStorage.getItem(progressKey); if (raw) setDone(JSON.parse(raw)); } catch { /* ignore unavailable storage */ }
   }, [progressKey]);
   useEffect(() => {
-    try { localStorage.setItem(progressKey, JSON.stringify(done)); } catch {}
+    try { localStorage.setItem(progressKey, JSON.stringify(done)); } catch { /* ignore unavailable storage */ }
   }, [progressKey, done]);
   const cseSiblings = useMemo(
     () => (siblings.data ?? []).filter((x: any) => isCseDiscipline(x.discipline)),
@@ -54,7 +54,8 @@ function Topic() {
     mutationFn: (vars: { moduleId: string }) => subFn({ data: { moduleId: vars.moduleId, answers } }),
     onSuccess: (r) => {
       setResult({ score: r.score, passed: r.passed });
-      r.passed ? toast.success(`Passed! Credential saved (${r.score}%)`) : toast.error(`Score ${r.score}%. Need 80% to certify.`);
+      if (r.passed) toast.success(`Passed! Credential saved (${r.score}%)`);
+      else toast.error(`Score ${r.score}%. Need 80% to certify.`);
     },
     onError: (e: any) => toast.error(e.message),
   });

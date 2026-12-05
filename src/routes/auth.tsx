@@ -5,8 +5,13 @@ import { lovable } from "@/integrations/lovable";
 import { useAuth } from "@/lib/auth-context";
 import { toast } from "sonner";
 import { checkEmailExists } from "@/lib/auth-check.functions";
+import { z } from "zod";
+import { consumeAuthReturnTo, defaultAuthenticatedRoute, rememberAuthReturnTo, safeAuthReturnTo } from "@/lib/auth-navigation";
+
+const authSearchSchema = z.object({ redirectTo: z.string().optional() });
 
 export const Route = createFileRoute("/auth")({
+  validateSearch: (search) => authSearchSchema.parse(search),
   head: () => ({
     meta: [
       { title: "Sign in — Learn & Earn" },
@@ -17,8 +22,10 @@ export const Route = createFileRoute("/auth")({
 });
 
 function AuthPage() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const nav = useNavigate();
+  const { redirectTo: requestedDestination } = Route.useSearch();
+  const destination = safeAuthReturnTo(requestedDestination);
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [accountType, setAccountType] = useState<"student" | "employer">("student");
   const [email, setEmail] = useState("");
@@ -35,7 +42,11 @@ function AuthPage() {
   const [otpError, setOtpError] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
 
-  useEffect(() => { if (user) nav({ to: "/dashboard" }); }, [user, nav]);
+  useEffect(() => {
+    if (!loading && user && !busy) {
+      nav({ to: (destination ?? consumeAuthReturnTo() ?? defaultAuthenticatedRoute(user)) as never, replace: true });
+    }
+  }, [user, loading, busy, nav, destination]);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -51,13 +62,6 @@ function AuthPage() {
     const err = q.get("error") ?? h.get("error");
     if (!err) return;
     const desc = q.get("error_description") ?? h.get("error_description") ?? "";
-    const code = q.get("error_code") ?? h.get("error_code") ?? "";
-    console.group("[auth] OAuth callback error");
-    console.error("error:", err);
-    if (code) console.error("error_code:", code);
-    if (desc) console.error("error_description:", desc);
-    console.log("full URL:", window.location.href);
-    console.groupEnd();
     toast.error(desc || err);
   }, []);
 
@@ -73,13 +77,15 @@ function AuthPage() {
           const { error } = await supabase.auth.verifyOtp({ email, token: otp, type: "signup" });
           if (error) throw error;
           toast.success("Email verified. Welcome!");
+          if (user) nav({ to: (destination ?? consumeAuthReturnTo() ?? defaultAuthenticatedRoute(user)) as never, replace: true });
           return;
         }
+        rememberAuthReturnTo(destination);
         const { error } = await supabase.auth.signUp({
           email,
           password,
           options: {
-            emailRedirectTo: window.location.origin,
+            emailRedirectTo: `${window.location.origin}/auth${destination ? `?redirectTo=${encodeURIComponent(destination)}` : ""}`,
             data: {
               name,
               account_type: accountType,
@@ -91,14 +97,17 @@ function AuthPage() {
         });
         if (error) throw error;
         toast.success("We sent a 6-digit code to your email.");
-        nav({ to: "/auth/otp", search: { email } });
+        nav({ to: "/auth/otp", search: { email, ...(destination ? { redirectTo: destination } : {}) } });
         return;
       } else {
+        rememberAuthReturnTo(destination);
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
         toast.success("Welcome back");
+        if (user) nav({ to: (destination ?? consumeAuthReturnTo() ?? defaultAuthenticatedRoute(user)) as never, replace: true });
       }
     } catch (err: any) {
+      if (mode === "signin") rememberAuthReturnTo(null);
       const msg: string = err?.message ?? "Sign-in failed";
       const lower = msg.toLowerCase();
       if (mode === "signup" && otpSent) {
@@ -155,52 +164,39 @@ function AuthPage() {
   async function google() {
     const origin = window.location.origin;
     const isLovableHost = /\.lovable\.(app|dev)$|\.lovableproject\.com$/.test(window.location.hostname);
-    const flow = isLovableHost ? "lovable-broker" : "supabase-pkce";
-    console.groupCollapsed(`[auth] Google sign-in (${flow})`);
-    console.log("origin:", origin);
-    console.log("hostname:", window.location.hostname);
-    console.log("href:", window.location.href);
-    console.log("supabaseUrl:", import.meta.env.VITE_SUPABASE_URL);
+    // Avoid logging OAuth callback URLs, provider responses, or token-bearing data.
     try {
+      rememberAuthReturnTo(destination);
+      const callback = new URL("/auth", origin);
+      if (destination) callback.searchParams.set("redirectTo", destination);
+      const redirectTo = callback.toString();
       if (isLovableHost) {
-        console.log("→ lovable.auth.signInWithOAuth('google', { redirect_uri:", origin, "})");
-        const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: origin });
-        console.log("← result:", res);
+        const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: redirectTo });
         if (res.error) {
-          console.error("[auth] lovable OAuth error:", res.error);
+          rememberAuthReturnTo(null);
           toast.error(res.error.message ?? "Google sign-in failed");
         }
         return;
       }
-      console.log("→ supabase.auth.signInWithOAuth({ provider:'google', redirectTo:", origin, "})");
-      const { data, error } = await supabase.auth.signInWithOAuth({
+      const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
-        options: { redirectTo: origin, skipBrowserRedirect: false },
+        options: { redirectTo, skipBrowserRedirect: false },
       });
-      console.log("← data:", data);
       if (error) {
-        console.error("[auth] supabase OAuth error:", {
-          name: error.name,
-          message: error.message,
-          status: (error as any).status,
-          code: (error as any).code,
-        });
+        rememberAuthReturnTo(null);
         toast.error(error.message ?? "Google sign-in failed");
-      } else if (data?.url) {
-        console.log("[auth] redirecting to provider:", data.url);
       }
     } catch (err: any) {
-      console.error("[auth] Google sign-in threw:", err);
+      rememberAuthReturnTo(null);
       toast.error(err?.message ?? "Google sign-in failed");
-    } finally {
-      console.groupEnd();
     }
   }
 
   return (
-    <div className="mx-auto max-w-md px-4 py-12 md:px-6 page-enter">
-      <div className="rounded-2xl border bg-white p-6 shadow-sm">
-        <h1 className="text-2xl font-bold">{mode === "signin" ? "Sign in" : "Create account"}</h1>
+    <div className="auth-shell page-enter">
+      <div className="auth-card">
+        <p className="auth-eyebrow">TalentBD account</p>
+        <h1 className="mt-2 text-3xl font-bold">{mode === "signin" ? "Welcome back" : "Create your account"}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {mode === "signup"
             ? "Sign up as a job seeker or as a company hiring talent."
@@ -214,7 +210,7 @@ function AuthPage() {
                 key={t}
                 type="button"
                 onClick={() => setAccountType(t)}
-                className={`rounded-md border px-3 py-2 text-sm font-medium ${accountType === t ? "border-primary bg-primary text-primary-foreground" : "bg-white"}`}
+                className={`rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors ${accountType === t ? "border-primary bg-primary text-primary-foreground shadow-sm" : "bg-white hover:bg-muted"}`}
               >
                 {t === "student" ? "Job seeker" : "Employer / Company"}
               </button>
@@ -222,7 +218,7 @@ function AuthPage() {
           </div>
         )}
 
-        <button onClick={google} className="mt-5 w-full rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">
+        <button onClick={google} className="mt-5 w-full rounded-xl border px-4 py-2.5 text-sm font-semibold hover:bg-muted">
           Continue with Google
         </button>
         <div className="my-4 flex items-center gap-3 text-xs text-muted-foreground">
@@ -291,7 +287,7 @@ function AuthPage() {
               </div>
             </div>
           )}
-          <button disabled={busy} className="w-full rounded-md px-4 py-2 text-sm font-semibold disabled:opacity-60" style={{ background: "var(--color-primary)", color: "var(--color-primary-foreground)" }}>
+          <button type="submit" disabled={busy} className="w-full rounded-md px-4 py-2 text-sm font-semibold disabled:opacity-60" style={{ background: "var(--color-primary)", color: "var(--color-primary-foreground)" }}>
             {busy ? "…" : mode === "signin" ? "Sign in" : otpSent ? "Verify code" : "Create account"}
           </button>
           {formError && (

@@ -14,12 +14,11 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AuthProvider } from "@/lib/auth-context";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
-import { AnimatedBackdrop } from "@/components/AnimatedBackdrop";
-import { ChatAssistant } from "@/components/ChatAssistant";
+import { ChatWidget } from "@/components/ChatWidget";
 import { supabase } from "@/integrations/supabase/client";
-import logoAsset from "@/assets/talentbd-logo.png.asset.json";
-const logoUrl = logoAsset.url;
 import { Toaster } from "sonner";
+import { SITE_URL, serializeJsonLd } from "@/lib/site-config";
+import { consumeAuthReturnTo, defaultAuthenticatedRoute } from "@/lib/auth-navigation";
 
 function NotFoundComponent() {
   return (
@@ -67,19 +66,31 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "description", content: "TalentBD: Bangladesh's learn-and-earn platform with courses, certifications, CV builder, ATS parser, and a local + global jobs marketplace." },
       { property: "og:site_name", content: "TalentBD" },
       { property: "og:type", content: "website" },
+      { property: "og:url", content: SITE_URL },
       { property: "og:title", content: "TalentBD — Learn, earn credentials, land jobs in Bangladesh" },
       { name: "twitter:title", content: "TalentBD — Learn, earn credentials, land jobs in Bangladesh" },
       { property: "og:description", content: "TalentBD: Bangladesh's learn-and-earn platform with courses, certifications, CV builder, ATS parser, and a local + global jobs marketplace." },
       { name: "twitter:description", content: "TalentBD: Bangladesh's learn-and-earn platform with courses, certifications, CV builder, ATS parser, and a local + global jobs marketplace." },
-      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/093e16cb-4800-42f7-928c-fdb137249ab5/id-preview-f5ed9605--5c6d81f9-bc3f-44c2-8977-136dee46e8a7.lovable.app-1783003213446.png" },
-      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/093e16cb-4800-42f7-928c-fdb137249ab5/id-preview-f5ed9605--5c6d81f9-bc3f-44c2-8977-136dee46e8a7.lovable.app-1783003213446.png" },
-      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:card", content: "summary" },
+      { name: "theme-color", content: "#c81e1e" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "icon", type: "image/png", href: logoUrl },
-      { rel: "apple-touch-icon", href: logoUrl },
+      { rel: "icon", type: "image/svg+xml", href: "/brand-mark.svg" },
+      { rel: "apple-touch-icon", href: "/brand-mark.svg" },
+      { rel: "canonical", href: SITE_URL },
     ],
+    scripts: [{
+      type: "application/ld+json",
+      children: serializeJsonLd({
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        name: "TalentBD",
+        url: SITE_URL,
+        logo: `${SITE_URL}/brand-mark.svg`,
+        description: "Bangladesh's learn-and-earn platform for career skills, CV tools, and local and global jobs.",
+      }),
+    }],
   }),
   shellComponent: RootShell,
   component: RootComponent,
@@ -92,6 +103,9 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en">
       <head><HeadContent /></head>
       <body>
+        <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-primary focus:shadow-lg">
+          Skip to content
+        </a>
         {children}
         <Scripts />
       </body>
@@ -103,13 +117,19 @@ function AuthSync() {
   const router = useRouter();
   const qc = useQueryClient();
   useEffect(() => {
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       if (event === "SIGNED_OUT") {
         qc.cancelQueries();
         qc.clear();
       } else {
         qc.invalidateQueries();
+      }
+      if (event === "SIGNED_IN" && session?.user) {
+        queueMicrotask(() => {
+          const destination = consumeAuthReturnTo() ?? defaultAuthenticatedRoute(session.user);
+          void router.navigate({ to: destination as never, replace: true });
+        });
       }
       router.invalidate();
     });
@@ -125,16 +145,15 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <AuthSync />
-        <AnimatedBackdrop />
         <div className="flex min-h-screen flex-col">
           <SiteHeader />
-          <main className="flex-1">
+          <main id="main-content" tabIndex={-1} className="flex-1 outline-none">
             <Outlet />
           </main>
           <SiteFooter />
         </div>
         <Toaster richColors position="top-right" />
-        <ChatAssistant />
+        <ChatWidget />
       </AuthProvider>
     </QueryClientProvider>
   );

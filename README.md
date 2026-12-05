@@ -9,25 +9,47 @@
 
 TalentBD Hub transforms the modern hiring journey by combining full-stack architecture with intelligent career tools:
 
-* 🎯 **Automated Job Matching & Tracking:** Real-time job search powered by dynamic match scoring algorithms to give candidate applications instant visibility.
-* 🤖 **AI Resume Builder & CV Parser:** Automated document parsing and optimized CV generation tailored for technical and corporate standards.
-* 🎙️ **Interactive Mock Interviews:** Simulated interview modules equipped with response evaluation, session history tracking, and actionable feedback.
-* 💼 **Enterprise Employer Suite:** Complete recruiter workspace to post jobs, manage candidate pipelines, schedule interviews, and issue automated offer/rejection workflows.
-* 🛡️ **Role-Based Admin Control & Audit:** Full system observability, audit logs, credential validation, Row Level Security (RLS), and database metrics.
-* 📚 **CSE Learning & Assessment Engine:** Built-in interactive learning tracks and exam preparation modules tailored for Computer Science & Engineering students and software roles.
+- 🎯 **Automated Job Matching & Tracking:** Real-time job search powered by dynamic match scoring algorithms to give candidate applications instant visibility.
+- 🤖 **AI Resume Builder & CV Parser:** Automated document parsing and optimized CV generation tailored for technical and corporate standards.
+- 🎙️ **Interactive Mock Interviews:** Simulated interview modules equipped with response evaluation, session history tracking, and actionable feedback.
+- 💼 **Enterprise Employer Suite:** Complete recruiter workspace to post jobs, manage candidate pipelines, schedule interviews, and issue automated offer/rejection workflows.
+- 🛡️ **Role-Based Admin Control & Audit:** Full system observability, audit logs, credential validation, Row Level Security (RLS), and database metrics.
+- 📚 **CSE Learning & Assessment Engine:** Built-in interactive learning tracks and exam preparation modules tailored for Computer Science & Engineering students and software roles.
 
 ---
 
 ## 🛠️ Tech Stack & Architecture
 
-| Layer | Technology |
-| :--- | :--- |
-| **Frontend Framework** | React 18 (TypeScript), Vite |
-| **Routing & State** | TanStack Router (File-based), TanStack Query (React Query) |
-| **Styling & Components** | Tailwind CSS, Shadcn UI, Framer Motion, Lucide Icons |
-| **Backend & Database** | Supabase (PostgreSQL, Realtime, Auth, Storage) |
-| **Security** | Row Level Security (RLS), JWT Authentication |
-| **Runtime & Tooling** | Bun / Node.js (v18+) |
+| Layer                    | Technology                                                                                                                                            |
+| :----------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Frontend Framework**   | React 19 (TypeScript), Vite                                                                                                                           |
+| **Full-Stack Framework** | TanStack Start (SSR/server functions)                                                                                                                 |
+| **Routing & State**      | TanStack Start file-based routing (TanStack Router), TanStack Query                                                                                   |
+| **Styling & Components** | Tailwind CSS 4, Radix UI primitives, Lucide Icons                                                                                                     |
+| **Backend & Database**   | Supabase (PostgreSQL, Realtime, Auth, Storage)                                                                                                        |
+| **Security**             | Row Level Security (RLS), JWT Authentication                                                                                                          |
+| **Runtime & Tooling**    | Node.js 22.12+ (required by the installed TanStack Start server core); Bun may also run package scripts, but Node is the supported deployment runtime |
+
+The Supabase database uses `20261204120000_ai_usage_limits.sql` for shared per-user AI limits, `20261205120000_audit_log_schema_sync.sql` for audit logging, and `20261205130000_runtime_schema_reconciliation.sql` for company synchronization, private authorization helpers, interview media storage, and quiz access rules. AI limits are chat 20/minute, CV suggestions 10/minute, CV analysis 3/hour, interview creation 3/hour, open-answer evaluation 15/hour, and interview finalization 3/hour. The limiter fails closed if its database RPC is unavailable.
+
+## Deploy to Vercel
+
+Use the repository root, `npm install`, `npm run build`, and the generated `.vercel/output` directory. The build runs TypeScript checking before compiling the app. Vercel’s Nitro adapter currently selects the Node.js 24 runtime; the package requires Node.js 22.12 or newer.
+
+Set these Vercel environment variables for Production and Preview as needed:
+
+- `VITE_SITE_URL` — the canonical public origin for this deployment (for example, your production Vercel domain). This drives canonical links, the sitemap, and `robots.txt`.
+- `SUPABASE_URL` and `VITE_SUPABASE_URL` — the same Supabase project URL.
+- `SUPABASE_PUBLISHABLE_KEY` and `VITE_SUPABASE_PUBLISHABLE_KEY` — the same publishable key.
+- `SUPABASE_SERVICE_ROLE_KEY` — server-side only; never use a `VITE_` prefix.
+- At least one of `GOOGLE_GEMINI_API_KEY` or `LOVABLE_API_KEY` for AI functions.
+- `JOBS_SYNC_SECRET` if the external jobs sync hook will be used.
+
+`SUPABASE_PROJECT_ID` and `VITE_SUPABASE_PROJECT_ID` should match the same project ref. Keep database passwords out of Vercel runtime variables; they are only needed for local administrative migration commands. See [.env.example](.env.example) for the local variable names. Apply new SQL migrations to Supabase before deploying app code that depends on them.
+
+### Supabase authentication redirects
+
+In Supabase **Authentication → URL Configuration**, set the Site URL to the production Vercel domain and add the local and deployed callback origins to Redirect URLs. For the default local Vite port, add `http://localhost:8080/**` and, if used, `http://127.0.0.1:8080/**`. Add `https://talentbd-hub.vercel.app/**` and the Vercel preview pattern you use. The app sends OAuth and email confirmation callbacks to the current origin at `/auth`; Supabase falls back to the Site URL when that callback origin is not allow-listed. The browser auth client uses PKCE so OAuth callbacks use a one-time code rather than bearer tokens in the URL.
 
 ---
 
@@ -52,3 +74,4 @@ TalentBD Hub transforms the modern hiring journey by combining full-stack archit
 └── supabase/
     ├── config.toml       # Supabase CLI runtime configurations
     └── migrations/       # Production database versioning & SQL migrations
+```

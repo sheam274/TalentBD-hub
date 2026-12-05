@@ -2,36 +2,17 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import type { Json } from "@/integrations/supabase/types";
-import { loggedFetch } from "./server-logger";
-
-const LOVABLE_MODEL = "google/gemini-2.5-flash";
-const GEMINI_MODEL = "gemini-2.5-flash";
-const LOVABLE_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
-const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+import { callAiProvider } from "./ai-provider.server";
+import { consumeAiUsage } from "./ai-usage.server";
 
 async function callAI(system: string, user: string): Promise<string> {
-  const geminiKey = process.env.GOOGLE_GEMINI_API_KEY;
-  const lovableKey = process.env.LOVABLE_API_KEY;
-  const useDirect = !!geminiKey;
-  if (!useDirect && !lovableKey) {
-    throw new Error("AI is not configured (set GOOGLE_GEMINI_API_KEY for localhost or LOVABLE_API_KEY on Cloud).");
-  }
-  const url = useDirect ? GEMINI_URL : LOVABLE_URL;
-  const model = useDirect ? GEMINI_MODEL : LOVABLE_MODEL;
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (useDirect) headers.Authorization = `Bearer ${geminiKey}`;
-  else headers.Authorization = `Bearer ${lovableKey}`;
-  const res = await loggedFetch(url, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-    }),
-  }, { kind: "ai", op: "interview.callAI", provider: useDirect ? "gemini-direct" : "lovable-ai-gateway", model });
+  const { response: res } = await callAiProvider(
+    [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ],
+    { operation: "interview.callAI", maxTokens: 2048, json: true },
+  );
   if (res.status === 429) throw new Error("AI rate limit. Please retry shortly.");
   if (res.status === 402) throw new Error("AI credits exhausted. Please contact support.");
   if (!res.ok) throw new Error(`AI error ${res.status}`);
@@ -40,7 +21,10 @@ async function callAI(system: string, user: string): Promise<string> {
 }
 
 function parseJSON<T>(s: string): T {
-  const cleaned = s.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
+  const cleaned = s
+    .replace(/```json\s*/g, "")
+    .replace(/```\s*/g, "")
+    .trim();
   const start = cleaned.indexOf("{");
   const startA = cleaned.indexOf("[");
   const i = start === -1 ? startA : startA === -1 ? start : Math.min(start, startA);
@@ -54,11 +38,32 @@ const SetupSchema = z.object({
   mode: z.enum(["text", "voice", "video", "mcq"]),
   count: z.number().int().min(3).max(15),
 });
+const GeneratedQuestionsSchema = z.object({
+  questions: z
+    .array(
+      z.object({
+        prompt: z.string().min(5).max(2000),
+        choices: z.array(z.string().min(1).max(500)).length(4).optional(),
+        correct: z.string().max(500).optional(),
+        topic: z.string().max(200).optional(),
+      }),
+    )
+    .min(3)
+    .max(15),
+});
+const EvaluationSchema = z.object({
+  score: z.number().min(0).max(10),
+  feedback: z.string().max(3000),
+  strengths: z.string().max(2000).optional(),
+  weaknesses: z.string().max(2000).optional(),
+});
 
 export const startInterview = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i: unknown) => SetupSchema.parse(i))
   .handler(async ({ data, context }) => {
+    if (!(await consumeAiUsage(context.userId, "interview_start")))
+      throw new Error("Interview creation limit reached. Try again later.");
     const { supabase, userId } = context;
     const isMcq = data.mode === "mcq";
     const system = `You are an interview question generator. Output ONLY valid JSON.`;
@@ -66,8 +71,16 @@ export const startInterview = createServerFn({ method: "POST" })
       ? `Generate ${data.count} multiple-choice interview questions for a "${data.role}" role in ${data.discipline} at ${data.difficulty} difficulty. Return JSON: {"questions":[{"prompt":"...","choices":["A","B","C","D"],"correct":"A","topic":"..."}]}`
       : `Generate ${data.count} open-ended interview questions for a "${data.role}" role in ${data.discipline} at ${data.difficulty} difficulty. Mix technical and behavioral. Return JSON: {"questions":[{"prompt":"...","topic":"..."}]}`;
     const raw = await callAI(system, user);
-    const parsed = parseJSON<{ questions: Array<{ prompt: string; choices?: string[]; correct?: string; topic?: string }> }>(raw);
-    const questions = parsed.questions.slice(0, data.count);
+    const parsed = GeneratedQuestionsSchema.parse(parseJSON<unknown>(raw));
+    const questions = parsed.questions.slice(0, data.count).map((question) => {
+      if (
+        isMcq &&
+        (!question.choices || !question.correct || !question.choices.includes(question.correct))
+      ) {
+        throw new Error("AI generated an invalid multiple-choice question.");
+      }
+      return question;
+    });
 
     const { data: session, error: sErr } = await supabase
       .from("interview_sessions")
@@ -109,9 +122,10 @@ export const getSession = createServerFn({ method: "GET" })
       .eq("user_id", userId)
       .maybeSingle();
     if (!session) throw new Error("Session not found");
-    const { data: questions } = await supabase
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: questions } = await supabaseAdmin
       .from("interview_questions")
-      .select("*")
+      .select("id, session_id, idx, prompt, question_type, choices, expected_topic, created_at")
       .eq("session_id", data.sessionId)
       .order("idx", { ascending: true });
     const { data: answers } = await supabase
@@ -133,12 +147,15 @@ export const submitAnswer = createServerFn({ method: "POST" })
   .inputValidator((i: unknown) => AnswerSchema.parse(i))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { data: q } = await supabase
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: q } = await supabaseAdmin
       .from("interview_questions")
       .select("id, prompt, question_type, correct_answer, expected_topic, session_id")
       .eq("id", data.questionId)
       .maybeSingle();
     if (!q) throw new Error("Question not found");
+    if (q.session_id !== data.sessionId)
+      throw new Error("Question does not belong to this session");
     const { data: sess } = await supabase
       .from("interview_sessions")
       .select("id, role, difficulty")
@@ -154,34 +171,36 @@ export const submitAnswer = createServerFn({ method: "POST" })
 
     if (q.question_type === "mcq") {
       score = data.answer.trim() === (q.correct_answer ?? "").trim() ? 10 : 0;
-      feedback = score === 10 ? "Correct." : `Incorrect. Correct answer: ${q.correct_answer}.`;
+      // Do not reveal the answer in candidate-facing responses. Keep it server-side
+      // for scoring; a future review flow can expose it after the session ends.
+      feedback = score === 10 ? "Correct." : "Incorrect. Review this topic and try again.";
     } else {
+      if (!(await consumeAiUsage(userId, "interview_evaluate")))
+        throw new Error("Interview evaluation limit reached. Try again later.");
       const system = `You are a strict but fair interview evaluator. Output ONLY valid JSON.`;
       const user = `Question: "${q.prompt}"\nCandidate answer: "${data.answer}"\nRole: ${sess.role}, Difficulty: ${sess.difficulty}.\nScore 0-10 (10 = excellent). Return JSON: {"score":0-10,"feedback":"...","strengths":"...","weaknesses":"..."}`;
       const raw = await callAI(system, user);
-      const parsed = parseJSON<{ score: number; feedback: string; strengths?: string; weaknesses?: string }>(raw);
+      const parsed = EvaluationSchema.parse(parseJSON<unknown>(raw));
       score = Math.max(0, Math.min(10, Math.round(parsed.score)));
       feedback = parsed.feedback ?? "";
       strengths = parsed.strengths ?? "";
       weaknesses = parsed.weaknesses ?? "";
     }
 
-    const { error } = await supabase
-      .from("interview_answers")
-      .upsert(
-        {
-          session_id: q.session_id,
-          question_id: q.id,
-          answer_text: data.answer,
-          media_path: data.mediaPath ?? null,
-          score,
-          feedback,
-          strengths,
-          weaknesses,
-          evaluated_at: new Date().toISOString(),
-        },
-        { onConflict: "question_id" },
-      );
+    const { error } = await supabase.from("interview_answers").upsert(
+      {
+        session_id: q.session_id,
+        question_id: q.id,
+        answer_text: data.answer,
+        media_path: data.mediaPath ?? null,
+        score,
+        feedback,
+        strengths,
+        weaknesses,
+        evaluated_at: new Date().toISOString(),
+      },
+      { onConflict: "question_id" },
+    );
     if (error) throw new Error(error.message);
     return { score, feedback, strengths, weaknesses };
   });
@@ -190,6 +209,8 @@ export const finalizeInterview = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i: unknown) => z.object({ sessionId: z.string().uuid() }).parse(i))
   .handler(async ({ data, context }) => {
+    if (!(await consumeAiUsage(context.userId, "interview_finalize")))
+      throw new Error("Interview finalization limit reached. Try again later.");
     const { supabase, userId } = context;
     const { data: sess } = await supabase
       .from("interview_sessions")

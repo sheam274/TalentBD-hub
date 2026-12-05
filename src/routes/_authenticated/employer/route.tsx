@@ -26,7 +26,7 @@ function EmployerLayout() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 md:px-6 page-enter">
-      <nav className="mb-6 flex flex-wrap gap-2 border-b pb-3 text-sm">
+      <nav aria-label="Employer workspace" className="workspace-nav mb-6 text-sm">
         <Link to="/employer/dashboard" className="rounded-md border px-3 py-1.5" activeProps={{ style: { background: "var(--color-primary)", color: "white" } }}>Overview</Link>
         <Link to="/employer/company" className="rounded-md border px-3 py-1.5" activeProps={{ style: { background: "var(--color-primary)", color: "white" } }}>Company</Link>
         <Link to="/employer/jobs" className="rounded-md border px-3 py-1.5" activeProps={{ style: { background: "var(--color-primary)", color: "white" } }}>Jobs</Link>

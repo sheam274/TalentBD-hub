@@ -2,17 +2,21 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getCompanyBySlug } from "@/lib/jobs.functions";
+import { SITE_URL } from "@/lib/site-config";
 import { ScrollReveal } from "@/components/ScrollReveal";
 import { CompanyLogo } from "@/components/CompanyLogo";
 import { Globe, MapPin, Briefcase, Building2, ArrowLeft } from "lucide-react";
 
 export const Route = createFileRoute("/companies/$slug")({
-  head: ({ params }) => ({
+  loader: ({ params }) => getCompanyBySlug({ data: { slug: params.slug } }),
+  head: ({ params, loaderData }) => ({
     meta: [
-      { title: `${params.slug} — Company · TalentBD` },
-      { name: "description", content: `Open roles, profile and details for ${params.slug} on TalentBD.` },
-      { property: "og:title", content: `${params.slug} on TalentBD` },
+      { title: `${loaderData?.company.name ?? params.slug} — Company · TalentBD` },
+      { name: "description", content: loaderData?.company.description?.replace(/\s+/g, " ").slice(0, 160) || `Open roles, profile and details for ${loaderData?.company.name ?? params.slug} on TalentBD.` },
+      { property: "og:title", content: `${loaderData?.company.name ?? params.slug} on TalentBD` },
+      { property: "og:url", content: `${SITE_URL}/companies/${params.slug}` },
     ],
+    links: [{ rel: "canonical", href: `${SITE_URL}/companies/${params.slug}` }],
   }),
   component: CompanyDetail,
   errorComponent: ({ error }) => (
@@ -28,8 +32,9 @@ export const Route = createFileRoute("/companies/$slug")({
 
 function CompanyDetail() {
   const { slug } = Route.useParams();
+  const initialCompany = Route.useLoaderData();
   const fn = useServerFn(getCompanyBySlug);
-  const q = useQuery({ queryKey: ["company", slug], queryFn: () => fn({ data: { slug } }) });
+  const q = useQuery({ queryKey: ["company", slug], queryFn: () => fn({ data: { slug } }), initialData: initialCompany, staleTime: 60_000 });
 
   if (q.isLoading) return (
     <div className="mx-auto max-w-5xl p-10">

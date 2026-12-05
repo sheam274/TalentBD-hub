@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getJobPublic, getMyApplicationForJob, applyToJob } from "@/lib/jobs.functions";
+import { SITE_URL, serializeJsonLd } from "@/lib/site-config";
 import { useAuth } from "@/lib/auth-context";
 import { useRef, useState } from "react";
 import {
@@ -13,12 +14,39 @@ import {
 } from "lucide-react";
 
 export const Route = createFileRoute("/jobs/$jobId")({
-  head: ({ params }) => ({
+  loader: ({ params }) => getJobPublic({ data: { id: params.jobId } }),
+  head: ({ params, loaderData }) => ({
     meta: [
-      { title: `Job details — TalentBD` },
-      { name: "description", content: "View full job details and apply on TalentBD." },
+      { title: loaderData ? `${loaderData.job_title} at ${loaderData.company} — TalentBD` : "Job details — TalentBD" },
+      { name: "description", content: loaderData?.description?.replace(/\s+/g, " ").slice(0, 160) || "View job requirements, location and application details on TalentBD." },
+      { property: "og:title", content: loaderData ? `${loaderData.job_title} at ${loaderData.company} — TalentBD` : "Job details — TalentBD" },
+      { property: "og:description", content: loaderData?.description?.replace(/\s+/g, " ").slice(0, 160) || "Explore this opportunity and apply on TalentBD." },
+      { property: "og:type", content: "article" },
+      { property: "og:url", content: `${SITE_URL}/jobs/${params.jobId}` },
+      { name: "robots", content: loaderData?.is_live ? "index, follow" : "noindex, nofollow" },
     ],
-    links: [{ rel: "canonical", href: `/jobs/${params.jobId}` }],
+    links: [{ rel: "canonical", href: `${SITE_URL}/jobs/${params.jobId}` }],
+    scripts: loaderData?.is_live ? [{
+      type: "application/ld+json",
+      children: serializeJsonLd({
+        "@context": "https://schema.org",
+        "@type": "JobPosting",
+        title: loaderData.job_title,
+        description: loaderData.description,
+        datePosted: loaderData.created_at,
+        validThrough: loaderData.application_deadline ?? undefined,
+        employmentType: loaderData.job_type?.toUpperCase().replace(/[^A-Z]+/g, "_"),
+        hiringOrganization: { "@type": "Organization", name: loaderData.company },
+        jobLocation: {
+          "@type": "Place",
+          address: {
+            "@type": "PostalAddress",
+            addressLocality: loaderData.location,
+            addressCountry: "BD",
+          },
+        },
+      }),
+    }] : [],
   }),
   component: JobDetails,
   errorComponent: ({ error }) => (
@@ -62,6 +90,7 @@ function linkify(text: string) {
 
 function JobDetails() {
   const { jobId } = Route.useParams();
+  const initialJob = Route.useLoaderData();
   const { user } = useAuth();
   const confirmActionRef = useRef<HTMLButtonElement>(null);
   const successActionRef = useRef<HTMLAnchorElement>(null);
@@ -93,6 +122,8 @@ function JobDetails() {
   const jobQ = useQuery({
     queryKey: ["job", jobId],
     queryFn: () => getJobFn({ data: { id: jobId } }),
+    initialData: initialJob,
+    staleTime: 60_000,
   });
   const appQ = useQuery({
     queryKey: ["my-app", jobId],

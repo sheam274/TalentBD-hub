@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as VisualHarnessRouteImport } from './routes/visual-harness'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SalariesRouteImport } from './routes/salaries'
+import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as InterviewPrepRouteImport } from './routes/interview-prep'
 import { Route as ExternalLinkRouteImport } from './routes/external-link'
 import { Route as CareerAdviceRouteImport } from './routes/career-advice'
@@ -78,6 +79,11 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
 const SalariesRoute = SalariesRouteImport.update({
   id: '/salaries',
   path: '/salaries',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
+  id: '/robots.txt',
+  path: '/robots.txt',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InterviewPrepRoute = InterviewPrepRouteImport.update({
@@ -374,6 +380,7 @@ export interface FileRoutesByFullPath {
   '/career-advice': typeof CareerAdviceRouteWithChildren
   '/external-link': typeof ExternalLinkRoute
   '/interview-prep': typeof InterviewPrepRouteWithChildren
+  '/robots.txt': typeof RobotsDottxtRoute
   '/salaries': typeof SalariesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/visual-harness': typeof VisualHarnessRoute
@@ -430,6 +437,7 @@ export interface FileRoutesByTo {
   '/career-advice': typeof CareerAdviceRouteWithChildren
   '/external-link': typeof ExternalLinkRoute
   '/interview-prep': typeof InterviewPrepRouteWithChildren
+  '/robots.txt': typeof RobotsDottxtRoute
   '/salaries': typeof SalariesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/visual-harness': typeof VisualHarnessRoute
@@ -488,6 +496,7 @@ export interface FileRoutesById {
   '/career-advice': typeof CareerAdviceRouteWithChildren
   '/external-link': typeof ExternalLinkRoute
   '/interview-prep': typeof InterviewPrepRouteWithChildren
+  '/robots.txt': typeof RobotsDottxtRoute
   '/salaries': typeof SalariesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/visual-harness': typeof VisualHarnessRoute
@@ -546,6 +555,7 @@ export interface FileRouteTypes {
     | '/career-advice'
     | '/external-link'
     | '/interview-prep'
+    | '/robots.txt'
     | '/salaries'
     | '/sitemap.xml'
     | '/visual-harness'
@@ -602,6 +612,7 @@ export interface FileRouteTypes {
     | '/career-advice'
     | '/external-link'
     | '/interview-prep'
+    | '/robots.txt'
     | '/salaries'
     | '/sitemap.xml'
     | '/visual-harness'
@@ -659,6 +670,7 @@ export interface FileRouteTypes {
     | '/career-advice'
     | '/external-link'
     | '/interview-prep'
+    | '/robots.txt'
     | '/salaries'
     | '/sitemap.xml'
     | '/visual-harness'
@@ -717,6 +729,7 @@ export interface RootRouteChildren {
   CareerAdviceRoute: typeof CareerAdviceRouteWithChildren
   ExternalLinkRoute: typeof ExternalLinkRoute
   InterviewPrepRoute: typeof InterviewPrepRouteWithChildren
+  RobotsDottxtRoute: typeof RobotsDottxtRoute
   SalariesRoute: typeof SalariesRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   VisualHarnessRoute: typeof VisualHarnessRoute
@@ -749,6 +762,13 @@ declare module '@tanstack/react-router' {
       path: '/salaries'
       fullPath: '/salaries'
       preLoaderRoute: typeof SalariesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/robots.txt': {
+      id: '/robots.txt'
+      path: '/robots.txt'
+      fullPath: '/robots.txt'
+      preLoaderRoute: typeof RobotsDottxtRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/interview-prep': {
@@ -1307,6 +1327,7 @@ const rootRouteChildren: RootRouteChildren = {
   CareerAdviceRoute: CareerAdviceRouteWithChildren,
   ExternalLinkRoute: ExternalLinkRoute,
   InterviewPrepRoute: InterviewPrepRouteWithChildren,
+  RobotsDottxtRoute: RobotsDottxtRoute,
   SalariesRoute: SalariesRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   VisualHarnessRoute: VisualHarnessRoute,
@@ -1320,3 +1341,13 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

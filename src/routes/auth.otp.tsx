@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { consumeAuthReturnTo, defaultAuthenticatedRoute, rememberAuthReturnTo, safeAuthReturnTo } from "@/lib/auth-navigation";
 
-const searchSchema = z.object({ email: z.string().email() });
+const searchSchema = z.object({ email: z.string().email(), redirectTo: z.string().optional() });
 
 export const Route = createFileRoute("/auth/otp")({
   validateSearch: (s) => searchSchema.parse(s),
@@ -18,7 +19,8 @@ export const Route = createFileRoute("/auth/otp")({
 });
 
 function OtpPage() {
-  const { email } = Route.useSearch();
+  const { email, redirectTo: requestedDestination } = Route.useSearch();
+  const destination = safeAuthReturnTo(requestedDestination);
   const nav = useNavigate();
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,16 +41,17 @@ function OtpPage() {
     setFatalError(null);
     setLastToken(token);
     try {
+      rememberAuthReturnTo(destination);
       const { data, error } = await supabase.auth.verifyOtp({ email, token, type: "signup" });
       if (error) throw error;
-      let session = data.session ?? (await supabase.auth.getSession()).data.session;
+      const session = data.session ?? (await supabase.auth.getSession()).data.session;
       if (!session) {
         const { data: userData } = await supabase.auth.getUser();
         if (!userData.user) throw new Error("session_not_established");
       }
-      const acct = data.user?.user_metadata?.account_type;
       toast.success("Email verified. Welcome!");
-      nav({ to: acct === "employer" ? "/employer" : "/dashboard", replace: true });
+      const user = data.user ?? session!.user;
+      nav({ to: (destination ?? consumeAuthReturnTo() ?? defaultAuthenticatedRoute(user)) as never, replace: true });
     } catch (err: any) {
       const msg = String(err?.message ?? "");
       const lower = msg.toLowerCase();
@@ -95,9 +98,10 @@ function OtpPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md px-4 py-12 md:px-6 page-enter">
-      <div className="rounded-2xl border bg-white p-6 shadow-sm">
-        <h1 className="text-2xl font-bold">Verify your email</h1>
+    <div className="auth-shell page-enter">
+      <div className="auth-card">
+        <p className="auth-eyebrow">One last step</p>
+        <h1 className="mt-2 text-3xl font-bold">Verify your email</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Enter the 6-digit code sent to <span className="font-medium text-foreground">{email}</span>.
         </p>
@@ -125,7 +129,7 @@ function OtpPage() {
             >
               {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
             </button>
-            <Link to="/auth" className="underline text-muted-foreground">Use a different email</Link>
+            <Link to="/auth" search={destination ? { redirectTo: destination } : {}} className="underline text-muted-foreground">Use a different email</Link>
           </div>
         </form>
         {fatalError && (
