@@ -28,6 +28,8 @@ const CATEGORY_MAP: Array<{ match: RegExp; category: string }> = [
   { match: /\b(civil|mechanical|electrical|electronic|eee|construction)\b/i, category: "Engineering (Other)" },
 ];
 
+const UPSTREAM_TIMEOUT_MS = 8_000;
+
 function normalizeCategory(title: string, category: string | null, tags: string[]): string {
   const hay = `${title} ${category ?? ""} ${tags.join(" ")}`;
   for (const { match, category: cat } of CATEGORY_MAP) if (match.test(hay)) return cat;
@@ -53,7 +55,10 @@ type Row = {
 
 async function fetchRemotive(headers: Record<string, string>): Promise<Row[]> {
   try {
-    const r = await fetch("https://remotive.com/api/remote-jobs?limit=200", { headers });
+    const r = await fetch("https://remotive.com/api/remote-jobs?limit=200", {
+      headers,
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
     if (!r.ok) return [];
     const j: any = await r.json();
     return (j?.jobs ?? []).map((x: any): Row => {
@@ -80,7 +85,10 @@ async function fetchRemotive(headers: Record<string, string>): Promise<Row[]> {
 
 async function fetchArbeitnow(headers: Record<string, string>): Promise<Row[]> {
   try {
-    const r = await fetch("https://arbeitnow.com/api/job-board-api", { headers });
+    const r = await fetch("https://arbeitnow.com/api/job-board-api", {
+      headers,
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
     if (!r.ok) return [];
     const j: any = await r.json();
     return (j?.data ?? []).map((x: any): Row => {
@@ -107,7 +115,10 @@ async function fetchArbeitnow(headers: Record<string, string>): Promise<Row[]> {
 
 async function fetchRemoteOK(headers: Record<string, string>): Promise<Row[]> {
   try {
-    const r = await fetch("https://remoteok.com/api", { headers });
+    const r = await fetch("https://remoteok.com/api", {
+      headers,
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
     if (!r.ok) return [];
     const j: any = await r.json();
     const arr = Array.isArray(j) ? j.filter((x) => x && x.id) : [];
@@ -201,7 +212,6 @@ export const Route = createFileRoute("/api/public/hooks/sync-external-jobs")({
   server: {
     handlers: {
       POST: async ({ request }) => handle(request),
-      GET: async ({ request }) => handle(request),
     },
   },
 });
