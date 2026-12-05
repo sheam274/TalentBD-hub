@@ -5,6 +5,7 @@ import type { Database } from "@/integrations/supabase/types";
 import { scoreAndSortJobs } from "./external-jobs.scoring";
 
 const BLOCKED_JOB_HOSTS = new Set(["jobicy.com", "www.jobicy.com", "himalayas.app", "www.himalayas.app"]);
+const UPSTREAM_TIMEOUT_MS = 8_000;
 
 function normalizeJobUrl(raw?: string | null) {
   if (!raw) return null;
@@ -49,10 +50,14 @@ export const listRemoteJobsExternal = createServerFn({ method: "GET" })
         .select("external_id,source,title,company,company_logo,category,normalized_category,job_type,location,is_remote,salary,url,tags,publication_date")
         .order("publication_date", { ascending: false, nullsFirst: false })
         .limit(limit);
-      if (data.category) q = q.ilike("normalized_category", `%${data.category}%`);
-      if (data.search) q = q.or(
-        `title.ilike.%${data.search}%,company.ilike.%${data.search}%,category.ilike.%${data.search}%`,
-      );
+      const safeCategory = data.category?.replace(/[%_\\]/g, "").trim();
+      if (safeCategory) q = q.ilike("normalized_category", `%${safeCategory}%`);
+      const safeSearch = data.search?.replace(/[(),.*%_\\"\r\n]/g, " ").replace(/\s+/g, " ").trim();
+      if (safeSearch) {
+        q = q.or(
+          `title.ilike.%${safeSearch}%,company.ilike.%${safeSearch}%,category.ilike.%${safeSearch}%`,
+        );
+      }
       const { data: rows } = await q;
       cached = (rows ?? []).map((r) => ({
         id: r.external_id,
@@ -78,7 +83,10 @@ export const listRemoteJobsExternal = createServerFn({ method: "GET" })
     const remotiveParams = new URLSearchParams();
     if (data.category) remotiveParams.set("category", data.category);
     remotiveParams.set("limit", String(limit));
-    const remotiveP = fetch(`https://remotive.com/api/remote-jobs?${remotiveParams.toString()}`, { headers })
+    const remotiveP = fetch(`https://remotive.com/api/remote-jobs?${remotiveParams.toString()}`, {
+      headers,
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    })
       .then((r) => (r.ok ? r.json() : { jobs: [] }))
       .then((j: any) =>
         (Array.isArray(j?.jobs) ? j.jobs : []).map((j: any) => ({
@@ -100,7 +108,10 @@ export const listRemoteJobsExternal = createServerFn({ method: "GET" })
       .catch(() => [] as any[]);
 
     // ---- Source 2: Arbeitnow (free remote/EU board) ----
-    const arbeitnowP = fetch("https://arbeitnow.com/api/job-board-api", { headers })
+    const arbeitnowP = fetch("https://arbeitnow.com/api/job-board-api", {
+      headers,
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    })
       .then((r) => (r.ok ? r.json() : { data: [] }))
       .then((j: any) =>
         (Array.isArray(j?.data) ? j.data : []).map((j: any) => ({
@@ -122,7 +133,10 @@ export const listRemoteJobsExternal = createServerFn({ method: "GET" })
       .catch(() => [] as any[]);
 
     // ---- Source 3: RemoteOK ----
-    const remoteokP = fetch("https://remoteok.com/api", { headers })
+    const remoteokP = fetch("https://remoteok.com/api", {
+      headers,
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    })
       .then((r) => (r.ok ? r.json() : []))
       .then((j: any) => {
         const arr = Array.isArray(j) ? j.filter((x) => x && x.id) : [];
@@ -149,7 +163,10 @@ export const listRemoteJobsExternal = createServerFn({ method: "GET" })
     const musePages = [1, 2, 3];
     const museP = Promise.all(
       musePages.map((page) =>
-        fetch(`https://www.themuse.com/api/public/jobs?page=${page}&descending=true`, { headers })
+        fetch(`https://www.themuse.com/api/public/jobs?page=${page}&descending=true`, {
+          headers,
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        })
           .then((r) => (r.ok ? r.json() : { results: [] }))
           .then((j: any) => (Array.isArray(j?.results) ? j.results : []))
           .catch(() => [] as any[]),
