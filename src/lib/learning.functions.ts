@@ -70,7 +70,9 @@ export const adminDeleteModule = createServerFn({ method: "POST" })
   });
 
 export const getExamQuiz = createServerFn({ method: "GET" })
-  .inputValidator((i: { slugs: string[] }) => i)
+  .inputValidator(
+    (i: unknown) => z.object({ slugs: z.array(z.string().min(1).max(80).regex(/^[a-z0-9-]+$/)).min(1).max(20) }).parse(i),
+  )
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: mods } = await supabaseAdmin
@@ -94,7 +96,16 @@ export const getExamQuiz = createServerFn({ method: "GET" })
   });
 
 export const gradeExamQuiz = createServerFn({ method: "POST" })
-  .inputValidator((i: { answers: Record<string, string> }) => i)
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (i: unknown) =>
+      z.object({
+        answers: z.record(z.string().uuid(), z.string().min(1).max(1000)).refine(
+          (answers) => Object.keys(answers).length <= 25,
+          "Submit no more than 25 answers at a time.",
+        ),
+      }).parse(i),
+  )
   .handler(async ({ data }) => {
     const ids = Object.keys(data.answers);
     if (ids.length === 0) return { results: {} as Record<string, { correct: boolean; correct_answer: string }> };
