@@ -38,7 +38,7 @@ Use the repository root, `npm install`, `npm run build`, and the generated `.ver
 
 Set these Vercel environment variables for Production and Preview as needed:
 
-- `VITE_SITE_URL` — the canonical public origin for this deployment (for example, your production Vercel domain). This drives canonical links, the sitemap, and `robots.txt`.
+- `VITE_SITE_URL` — the canonical public origin for this deployment (`https://talentbd-hub.vercel.app` in Production). This drives canonical links, the sitemap, and `robots.txt`.
 - `SUPABASE_URL` and `VITE_SUPABASE_URL` — the same Supabase project URL.
 - `SUPABASE_PUBLISHABLE_KEY` and `VITE_SUPABASE_PUBLISHABLE_KEY` — the same publishable key.
 - `SUPABASE_SERVICE_ROLE_KEY` — server-side only; never use a `VITE_` prefix.
@@ -47,9 +47,11 @@ Set these Vercel environment variables for Production and Preview as needed:
 
 `SUPABASE_PROJECT_ID` and `VITE_SUPABASE_PROJECT_ID` should match the same project ref. Keep database passwords out of Vercel runtime variables; they are only needed for local administrative migration commands. See [.env.example](.env.example) for the local variable names. Apply new SQL migrations to Supabase before deploying app code that depends on them.
 
+`GOOGLE_GEMINI_API_KEY` authenticates against the Gemini Developer API (`generativelanguage.googleapis.com`), not Vertex AI. Google sign-in is handled by Supabase Auth; configure its Google provider and redirect URLs in Supabase rather than adding Google Cloud credentials to the app.
+
 ### Supabase authentication redirects
 
-In Supabase **Authentication → URL Configuration**, set the Site URL to the production Vercel domain and add the local and deployed callback origins to Redirect URLs. For the default local Vite port, add `http://localhost:8080/**` and, if used, `http://127.0.0.1:8080/**`. Add `https://talentbd-hub.vercel.app/**` and the Vercel preview pattern you use. The app sends OAuth and email confirmation callbacks to the current origin at `/auth`; Supabase falls back to the Site URL when that callback origin is not allow-listed. The browser auth client uses PKCE so OAuth callbacks use a one-time code rather than bearer tokens in the URL.
+In Supabase **Authentication → URL Configuration**, set the Site URL to `https://talentbd-hub.vercel.app` and add the local and deployed callback origins to Redirect URLs. For the default local Vite port, add `http://localhost:8080/**` and, if used, `http://127.0.0.1:8080/**`. Add `https://talentbd-hub.vercel.app/**` and the Vercel preview pattern you use. The app sends OAuth and email confirmation callbacks to the current origin at `/auth`; Supabase falls back to the Site URL when that callback origin is not allow-listed. The browser auth client uses PKCE so OAuth callbacks use a one-time code rather than bearer tokens in the URL.
 
 ---
 
