@@ -1,6 +1,6 @@
 const configuredUrl = import.meta.env.VITE_SITE_URL?.trim();
 
-export const SITE_URL = (configuredUrl || "https://talentbd.lovable.app").replace(/\/+$/, "");
+export const SITE_URL = (configuredUrl || "https://talentbd-hub.vercel.app").replace(/\/+$/, "");
 
 export function serializeJsonLd(value: unknown): string {
   return (JSON.stringify(value) ?? "null")
