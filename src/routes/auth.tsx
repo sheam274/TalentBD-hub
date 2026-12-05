@@ -4,7 +4,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import { useAuth } from "@/lib/auth-context";
 import { toast } from "sonner";
-import { checkEmailExists } from "@/lib/auth-check.functions";
 import { z } from "zod";
 import { consumeAuthReturnTo, defaultAuthenticatedRoute, rememberAuthReturnTo, safeAuthReturnTo } from "@/lib/auth-navigation";
 
@@ -114,24 +113,12 @@ function AuthPage() {
         setOtp("");
         setOtpError(lower.includes("expired") ? "Code expired. Request a new one." : "Invalid code");
       } else if (mode === "signin" && (lower.includes("invalid login") || lower.includes("invalid credentials"))) {
-        // Determine which field is wrong by checking if the email is registered.
-        try {
-          const { exists } = await checkEmailExists({ data: { email } });
-          if (exists) {
-            setPassword("");
-            setPasswordError("Incorrect password");
-          } else {
-            setEmail("");
-            setEmailError("No account with this email");
-          }
-        } catch {
-          setPassword("");
-          setPasswordError("Incorrect password");
-        }
+        setPassword("");
+        setFormError("Email or password is incorrect.");
       } else if (lower.includes("email not confirmed")) {
-        setEmailError("Please confirm your email before signing in");
+        setFormError("Sign-in failed. Check your credentials or use the verification code sent to your email.");
       } else if (lower.includes("user already registered") || lower.includes("already registered")) {
-        setEmailError("An account with this email already exists");
+        setFormError("We couldn't complete signup. Check your details or try signing in.");
       } else if (lower.includes("password")) {
         setPasswordError(msg);
       } else if (lower.includes("email")) {
