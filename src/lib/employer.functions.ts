@@ -3,12 +3,13 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 
 async function myCompany(supabase: any, userId: string) {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("company_members")
     .select("company_id, company:companies(*)")
     .eq("user_id", userId)
     .limit(1)
     .maybeSingle();
+  if (error) throw new Error(error.message);
   if (!data) throw new Error("No company linked to this account");
   return { companyId: data.company_id as string, company: data.company };
 }
@@ -16,12 +17,21 @@ async function myCompany(supabase: any, userId: string) {
 export const getMyCompany = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { data } = await context.supabase
+    const { data, error } = await context.supabase
       .from("company_members")
       .select("company_id, role, company:companies(*)")
       .eq("user_id", context.userId)
       .maybeSingle();
-    return data;
+    if (error) throw new Error(error.message);
+    if (!data) return null;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: verificationRequest, error: requestError } = await supabaseAdmin
+      .from("company_verification_requests")
+      .select("business_email, submitted_at, reviewed_at, review_note")
+      .eq("company_id", data.company_id)
+      .maybeSingle();
+    if (requestError) throw new Error(requestError.message);
+    return { ...data, verificationRequest };
   });
 
 export const updateMyCompany = createServerFn({ method: "POST" })
@@ -30,6 +40,7 @@ export const updateMyCompany = createServerFn({ method: "POST" })
     z.object({
       name: z.string().min(1).max(120),
       website: z.string().url().or(z.literal("")).optional().nullable(),
+      businessEmail: z.string().email().max(254),
       logo_url: z.string().url().or(z.literal("")).optional().nullable(),
       industry: z.string().max(120).optional().nullable(),
       location: z.string().max(160).optional().nullable(),
@@ -37,20 +48,17 @@ export const updateMyCompany = createServerFn({ method: "POST" })
     }).parse(i),
   )
   .handler(async ({ data, context }) => {
-    const { companyId } = await myCompany(context.supabase, context.userId);
-    const { error } = await context.supabase
-      .from("companies")
-      .update({
-        name: data.name,
-        website: data.website || null,
-        logo_url: data.logo_url || null,
-        industry: data.industry || null,
-        location: data.location || null,
-        description: data.description || null,
-      })
-      .eq("id", companyId);
+    const { data: verificationSubmitted, error } = await context.supabase.rpc("update_employer_company", {
+      p_name: data.name,
+      p_website: data.website || "",
+      p_business_email: data.businessEmail,
+      p_logo_url: data.logo_url || null,
+      p_industry: data.industry || null,
+      p_location: data.location || null,
+      p_description: data.description || null,
+    });
     if (error) throw new Error(error.message);
-    return { ok: true };
+    return { ok: true, verificationSubmitted };
   });
 
 /* Employer-wide interview invitations across their company's applications */
@@ -84,24 +92,21 @@ export const employerListLetters = createServerFn({ method: "GET" })
 export const createCompanyForMe = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i: unknown) =>
-    z.object({ name: z.string().min(1).max(120), website: z.string().url().or(z.literal("")).optional() }).parse(i),
+    z.object({
+      name: z.string().min(1).max(120),
+      website: z.string().url().max(500),
+      businessEmail: z.string().email().max(254),
+    }).parse(i),
   )
   .handler(async ({ data, context }) => {
-    const slug =
-      data.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") +
-      "-" +
-      context.userId.slice(0, 6);
-    const { data: company, error } = await context.supabase
-      .from("companies")
-      .insert({ name: data.name, slug, website: data.website || null })
-      .select("id")
-      .single();
+    const { data: companyId, error } = await context.supabase.rpc("create_employer_company", {
+      p_name: data.name,
+      p_website: data.website,
+      p_business_email: data.businessEmail,
+    });
     if (error) throw new Error(error.message);
-    const { error: e2 } = await context.supabase
-      .from("company_members")
-      .insert({ company_id: company.id, user_id: context.userId, role: "owner" });
-    if (e2) throw new Error(e2.message);
-    return { ok: true, companyId: company.id };
+    if (!companyId) throw new Error("Company creation failed.");
+    return { ok: true, companyId };
   });
 
 export const employerListJobs = createServerFn({ method: "GET" })
@@ -138,19 +143,31 @@ export const employerUpsertJob = createServerFn({ method: "POST" })
   .inputValidator((i: unknown) => jobInput.parse(i))
   .handler(async ({ data, context }) => {
     const { companyId, company } = await myCompany(context.supabase, context.userId);
-    const payload = { ...data, company_id: companyId, company: (company as any)?.name ?? "" };
-    const { error } = data.id
-      ? await context.supabase.from("job_marketplace").update(payload).eq("id", data.id)
+    const verified = (company as { verification_status?: string } | null)?.verification_status === "verified";
+    const { id, ...jobFields } = data;
+    const payload = {
+      ...jobFields,
+      company_id: companyId,
+      company: (company as any)?.name ?? "",
+      is_live: verified && data.is_live,
+    };
+    const { error } = id
+      ? await context.supabase.from("job_marketplace").update(payload).eq("id", id).eq("company_id", companyId)
       : await context.supabase.from("job_marketplace").insert(payload);
     if (error) throw new Error(error.message);
-    return { ok: true };
+    return { ok: true, requiresVerification: !verified && data.is_live };
   });
 
 export const employerDeleteJob = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i: { id: string }) => i)
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.from("job_marketplace").delete().eq("id", data.id);
+    const { companyId } = await myCompany(context.supabase, context.userId);
+    const { error } = await context.supabase
+      .from("job_marketplace")
+      .delete()
+      .eq("id", data.id)
+      .eq("company_id", companyId);
     if (error) throw new Error(error.message);
     return { ok: true };
   });

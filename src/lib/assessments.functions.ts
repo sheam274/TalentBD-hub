@@ -20,44 +20,36 @@ export const submitQuiz = createServerFn({ method: "POST" })
   .inputValidator((i: unknown) =>
     z.object({
       moduleId: z.string().uuid(),
-      answers: z.record(z.string(), z.string()),
+      answers: z.record(z.string().uuid(), z.string().min(1).max(1000)).refine(
+        (answers) => Object.keys(answers).length <= 25,
+        "Submit no more than 25 answers at a time.",
+      ),
     }).parse(i),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { data: mod } = await supabase
+    const { data: mod, error: moduleError } = await supabase
       .from("learning_modules")
       .select("id, title")
       .eq("id", data.moduleId)
       .maybeSingle();
+    if (moduleError) throw new Error(moduleError.message);
     if (!mod) throw new Error("Module not found");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: quizzes, error } = await supabaseAdmin
-      .from("skill_quizzes")
-      .select("id, correct_answer")
-      .eq("module_id", data.moduleId);
+    const { data: result, error } = await supabaseAdmin.rpc("grade_module_quiz", {
+      p_user_id: userId,
+      p_module_id: data.moduleId,
+      p_answers: data.answers,
+      p_attempt_limit: 3,
+      p_window_seconds: 86_400,
+    });
     if (error) throw new Error(error.message);
-    if (!quizzes || quizzes.length === 0) throw new Error("No quiz available");
-    const total = quizzes.length;
-    let correct = 0;
-    for (const q of quizzes as { id: string; correct_answer: string }[]) {
-      if (data.answers[q.id] === q.correct_answer) correct++;
-    }
-    const score = Math.round((correct / total) * 100);
-    let credentialId: string | null = null;
-    if (score >= 80) {
-      const { data: cred, error: cErr } = await supabaseAdmin
-        .from("user_credentials")
-        .insert({
-          user_id: userId,
-          credential_name: `${mod.title} — Certified`,
-          score,
-          module_id: data.moduleId,
-        })
-        .select("id")
-        .maybeSingle();
-      if (cErr) throw new Error(cErr.message);
-      credentialId = cred?.id ?? null;
-    }
-    return { score, correct, total, passed: score >= 80, credentialId };
+    const graded = z.object({
+      score: z.number(),
+      correct: z.number(),
+      total: z.number(),
+      passed: z.boolean(),
+      credential_id: z.string().uuid().nullable(),
+    }).parse(result);
+    return { ...graded, credentialId: graded.credential_id };
   });

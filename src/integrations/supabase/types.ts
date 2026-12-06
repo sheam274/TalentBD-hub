@@ -90,6 +90,7 @@ export type Database = {
       audit_logs: {
         Row: {
           actor_id: string | null;
+          actor_type: string;
           changed_fields: string[] | null;
           id: number;
           new_data: Json | null;
@@ -101,6 +102,7 @@ export type Database = {
         };
         Insert: {
           actor_id?: string | null;
+          actor_type?: string;
           changed_fields?: string[] | null;
           id?: number;
           new_data?: Json | null;
@@ -112,6 +114,7 @@ export type Database = {
         };
         Update: {
           actor_id?: string | null;
+          actor_type?: string;
           changed_fields?: string[] | null;
           id?: number;
           new_data?: Json | null;
@@ -122,6 +125,83 @@ export type Database = {
           table_name?: string;
         };
         Relationships: [];
+      };
+      ai_provider_usage: {
+        Row: {
+          cost_usd: number | null;
+          id: number;
+          input_tokens: number | null;
+          latency_ms: number;
+          model: string;
+          occurred_at: string;
+          operation: string;
+          output_tokens: number | null;
+          provider: string;
+          status_code: number;
+          user_id: string | null;
+        };
+        Insert: {
+          cost_usd?: number | null;
+          id?: number;
+          input_tokens?: number | null;
+          latency_ms: number;
+          model: string;
+          occurred_at?: string;
+          operation: string;
+          output_tokens?: number | null;
+          provider: string;
+          status_code: number;
+          user_id?: string | null;
+        };
+        Update: {
+          cost_usd?: number | null;
+          id?: number;
+          input_tokens?: number | null;
+          latency_ms?: number;
+          model?: string;
+          occurred_at?: string;
+          operation?: string;
+          output_tokens?: number | null;
+          provider?: string;
+          status_code?: number;
+          user_id?: string | null;
+        };
+        Relationships: [];
+      };
+      company_verification_requests: {
+        Row: {
+          business_email: string;
+          company_id: string;
+          review_note: string | null;
+          reviewed_at: string | null;
+          reviewed_by: string | null;
+          submitted_at: string;
+        };
+        Insert: {
+          business_email: string;
+          company_id: string;
+          review_note?: string | null;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          submitted_at?: string;
+        };
+        Update: {
+          business_email?: string;
+          company_id?: string;
+          review_note?: string | null;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          submitted_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "company_verification_requests_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: true;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       companies: {
         Row: {
@@ -134,6 +214,9 @@ export type Database = {
           name: string;
           slug: string;
           updated_at: string;
+          verification_status: string;
+          verified_at: string | null;
+          verified_by: string | null;
           website: string | null;
         };
         Insert: {
@@ -146,6 +229,9 @@ export type Database = {
           name: string;
           slug: string;
           updated_at?: string;
+          verification_status?: string;
+          verified_at?: string | null;
+          verified_by?: string | null;
           website?: string | null;
         };
         Update: {
@@ -158,6 +244,9 @@ export type Database = {
           name?: string;
           slug?: string;
           updated_at?: string;
+          verification_status?: string;
+          verified_at?: string | null;
+          verified_by?: string | null;
           website?: string | null;
         };
         Relationships: [];
@@ -426,6 +515,45 @@ export type Database = {
           },
         ];
       };
+      quiz_attempts: {
+        Row: {
+          completed_at: string | null;
+          created_at: string;
+          id: string;
+          question_ids: string[];
+          results: Json | null;
+          score: number | null;
+          scope_key: string;
+          status: string;
+          attempt_type: string;
+          user_id: string;
+        };
+        Insert: {
+          completed_at?: string | null;
+          created_at?: string;
+          id?: string;
+          question_ids: string[];
+          results?: Json | null;
+          score?: number | null;
+          scope_key: string;
+          status: string;
+          attempt_type: string;
+          user_id: string;
+        };
+        Update: {
+          completed_at?: string | null;
+          created_at?: string;
+          id?: string;
+          question_ids?: string[];
+          results?: Json | null;
+          score?: number | null;
+          scope_key?: string;
+          status?: string;
+          attempt_type?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       interview_sessions: {
         Row: {
           completed_at: string | null;
@@ -691,6 +819,7 @@ export type Database = {
         Row: {
           credential_name: string;
           id: string;
+          interview_session_id: string | null;
           module_id: string | null;
           score: number;
           user_id: string;
@@ -699,6 +828,7 @@ export type Database = {
         Insert: {
           credential_name: string;
           id?: string;
+          interview_session_id?: string | null;
           module_id?: string | null;
           score: number;
           user_id: string;
@@ -707,6 +837,7 @@ export type Database = {
         Update: {
           credential_name?: string;
           id?: string;
+          interview_session_id?: string | null;
           module_id?: string | null;
           score?: number;
           user_id?: string;
@@ -718,6 +849,13 @@ export type Database = {
             columns: ["module_id"];
             isOneToOne: false;
             referencedRelation: "learning_modules";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "user_credentials_interview_session_id_fkey";
+            columns: ["interview_session_id"];
+            isOneToOne: false;
+            referencedRelation: "interview_sessions";
             referencedColumns: ["id"];
           },
         ];
@@ -752,9 +890,73 @@ export type Database = {
         Args: { p_user_id: string; p_operation: string; p_limit: number; p_window_seconds: number };
         Returns: boolean;
       };
+      create_employer_company: {
+        Args: { p_name: string; p_website: string; p_business_email: string };
+        Returns: string;
+      };
       default_company_logo: { Args: { _name: string }; Returns: string };
+      finalize_interview: {
+        Args: { p_session_id: string; p_overall_feedback: string };
+        Returns: Json;
+      };
+      grade_exam_attempt: {
+        Args: { p_user_id: string; p_attempt_id: string; p_answers: Json };
+        Returns: Json;
+      };
+      grade_module_quiz: {
+        Args: {
+          p_user_id: string;
+          p_module_id: string;
+          p_answers: Json;
+          p_attempt_limit?: number;
+          p_window_seconds?: number;
+        };
+        Returns: Json;
+      };
       is_super_admin_email: { Args: { _email: string }; Returns: boolean };
+      prune_audit_logs: { Args: Record<PropertyKey, never>; Returns: number };
+      record_ai_provider_usage: {
+        Args: {
+          p_user_id: string | null;
+          p_operation: string;
+          p_provider: string;
+          p_model: string;
+          p_status_code: number;
+          p_latency_ms: number;
+          p_input_tokens: number | null;
+          p_output_tokens: number | null;
+          p_cost_usd: number | null;
+        };
+        Returns: undefined;
+      };
+      review_company_verification: {
+        Args: { p_company_id: string; p_decision: string; p_review_note?: string | null };
+        Returns: undefined;
+      };
       slugify_company: { Args: { _name: string }; Returns: string };
+      start_exam_attempt: {
+        Args: {
+          p_user_id: string;
+          p_exam_key: string;
+          p_question_ids: string[];
+          p_attempt_limit?: number;
+          p_window_seconds?: number;
+        };
+        Returns: { attempt_id: string; question_ids: string[] }[];
+      };
+      submit_company_verification: { Args: { p_business_email: string }; Returns: undefined };
+      update_employer_company: {
+        Args: {
+          p_business_email: string;
+          p_description: string | null;
+          p_industry: string | null;
+          p_location: string | null;
+          p_logo_url: string | null;
+          p_name: string;
+          p_website: string;
+        };
+        Returns: boolean;
+      };
     };
     Enums: {
       app_role: "admin" | "student" | "employer";

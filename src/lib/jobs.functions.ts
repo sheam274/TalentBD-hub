@@ -21,6 +21,7 @@ export const getJobPublic = createServerFn({ method: "GET" })
       .from("job_marketplace")
       .select("*")
       .eq("id", data.id)
+      .eq("is_live", true)
       .maybeSingle();
     if (error) throw new Error(error.message);
     return job;
@@ -42,7 +43,7 @@ export const getMyApplicationForJob = createServerFn({ method: "GET" })
 
 export const listCompaniesPublic = createServerFn({ method: "GET" }).handler(async () => {
   const [{ data: dbCos, error }, { data: ext }] = await Promise.all([
-    publicClient.from("companies").select("*").order("name"),
+    publicClient.from("companies").select("*").eq("verification_status", "verified").order("name"),
     publicClient
       .from("external_jobs_cache")
       .select("company, company_logo, location, source")
@@ -132,6 +133,7 @@ export const getCompanyBySlug = createServerFn({ method: "GET" })
       .from("companies")
       .select("*")
       .eq("slug", data.slug)
+      .eq("verification_status", "verified")
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!company) return null;
@@ -227,6 +229,15 @@ export const applyToJob = createServerFn({ method: "POST" })
     }).parse(i),
   )
   .handler(async ({ data, context }) => {
+    const { data: job, error: jobError } = await context.supabase
+      .from("job_marketplace")
+      .select("id")
+      .eq("id", data.jobId)
+      .eq("is_live", true)
+      .maybeSingle();
+    if (jobError) throw new Error(jobError.message);
+    if (!job) throw new Error("This job is no longer accepting applications.");
+
     const method = data.method ?? "internal";
     const prefix = method === "external" ? "[Applied on company site] " : "";
     // Snapshot the applicant's profile + latest CV so the employer receives
@@ -303,7 +314,40 @@ export const adminListCompanies = createServerFn({ method: "GET" })
     await assertAdmin(context.supabase, context.userId);
     const { data, error } = await context.supabase.from("companies").select("*").order("name");
     if (error) throw new Error(error.message);
-    return data ?? [];
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const companyIds = (data ?? []).map((company) => company.id);
+    const { data: requests, error: requestError } = companyIds.length
+      ? await supabaseAdmin
+          .from("company_verification_requests")
+          .select("company_id, business_email, submitted_at, reviewed_at, review_note")
+          .in("company_id", companyIds)
+      : { data: [], error: null };
+    if (requestError) throw new Error(requestError.message);
+    const requestByCompany = new Map((requests ?? []).map((request) => [request.company_id, request]));
+    return (data ?? []).map((company) => ({
+      ...company,
+      verificationRequest: requestByCompany.get(company.id) ?? null,
+    }));
+  });
+
+export const adminReviewCompany = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: unknown) =>
+    z.object({
+      companyId: z.string().uuid(),
+      decision: z.enum(["verified", "rejected"]),
+      note: z.string().max(2000).optional(),
+    }).parse(i),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { error } = await context.supabase.rpc("review_company_verification", {
+      p_company_id: data.companyId,
+      p_decision: data.decision,
+      p_review_note: data.note ?? null,
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true };
   });
 
 export const adminUpsertCompany = createServerFn({ method: "POST" })

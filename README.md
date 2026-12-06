@@ -32,6 +32,8 @@ TalentBD Hub transforms the modern hiring journey by combining full-stack archit
 
 The Supabase database uses `20261204120000_ai_usage_limits.sql` for shared per-user AI limits, `20261205120000_audit_log_schema_sync.sql` for audit logging, and `20261205130000_runtime_schema_reconciliation.sql` for company synchronization, private authorization helpers, interview media storage, and quiz access rules. AI limits are chat 20/minute, CV suggestions 10/minute, CV analysis 3/hour, interview creation 3/hour, open-answer evaluation 15/hour, and interview finalization 3/hour. The limiter fails closed if its database RPC is unavailable.
 
+The portfolio integrity migration adds server-recorded quiz attempts (three per user/module or exam in 24 hours), atomic interview completion, unique credential constraints, pending employer verification, sensitive audit-field redaction with 90-day pruning, and AI-provider usage telemetry. Audit pruning runs daily through Vercel Cron; set `CRON_SECRET` in the Vercel Production environment so scheduled requests are authenticated. AI requests use a 15-second timeout, one retry, and the other configured provider as fallback. Token usage is recorded when returned by the provider; cost is recorded when the provider reports it or when per-million-token rates are configured with the optional `AI_*_COST_PER_MILLION` variables in [.env.example](.env.example). Apply migrations before deploying code that calls their database functions.
+
 ## Deploy to Vercel
 
 Use the repository root, `npm install`, `npm run build`, and the generated `.vercel/output` directory. The build runs TypeScript checking before compiling the app. Vercel’s Nitro adapter currently selects the Node.js 24 runtime; the package requires Node.js 22.12 or newer.
@@ -44,6 +46,7 @@ Set these Vercel environment variables for Production and Preview as needed:
 - `SUPABASE_SERVICE_ROLE_KEY` — server-side only; never use a `VITE_` prefix.
 - At least one of `GOOGLE_GEMINI_API_KEY` or `LOVABLE_API_KEY` for AI functions.
 - `JOBS_SYNC_SECRET` if the external jobs sync hook will be used.
+- `CRON_SECRET` to authenticate the daily audit-log retention job.
 
 `SUPABASE_PROJECT_ID` and `VITE_SUPABASE_PROJECT_ID` should match the same project ref. Keep database passwords out of Vercel runtime variables; they are only needed for local administrative migration commands. See [.env.example](.env.example) for the local variable names. Apply new SQL migrations to Supabase before deploying app code that depends on them.
 

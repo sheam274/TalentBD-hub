@@ -162,7 +162,7 @@ export const talentChat = createServerFn({ method: "POST" })
     try {
       providerResult = await callAiProvider(
         [{ role: "system", content: system }, ...boundedMessages],
-        { operation: "chat.completion", maxTokens: 2048 },
+        { operation: "chat.completion", maxTokens: 2048, userId: context.userId },
       );
     } catch {
       return { reply: "AI is not configured or temporarily unavailable.", error: true };

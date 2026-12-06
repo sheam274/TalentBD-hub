@@ -74,7 +74,7 @@ export const suggestCvField = createServerFn({ method: "POST" })
           { role: "system", content: system },
           { role: "user", content: user },
         ],
-        { operation: "cv.suggest", json: true, maxTokens: 2048 },
+        { operation: "cv.suggest", json: true, maxTokens: 2048, userId: context.userId },
       );
     } catch {
       return { suggestions: [] as string[], error: "AI unavailable." };
@@ -149,7 +149,7 @@ ${data.cvText.slice(0, 15000)}`;
           { role: "system", content: system },
           { role: "user", content: user },
         ],
-        { operation: "cv.analyze", json: true, maxTokens: 4096 },
+        { operation: "cv.analyze", json: true, maxTokens: 4096, userId: context.userId },
       );
     } catch {
       return { ok: false as const, error: "AI unavailable." };

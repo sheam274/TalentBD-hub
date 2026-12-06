@@ -1,8 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
-import { getExamQuiz, gradeExamQuiz } from "@/lib/learning.functions";
+import { startExamAttempt, submitExamAttempt } from "@/lib/learning.functions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -57,34 +57,52 @@ function ExamPrep() {
   const { exam } = Route.useSearch();
   const cfg = EXAMS[exam];
   const navigate = useNavigate({ from: Route.fullPath });
-  const fn = useServerFn(getExamQuiz);
-  const gradeFn = useServerFn(gradeExamQuiz);
-  const q = useQuery({
-    queryKey: ["exam-quiz", exam],
-    queryFn: () => fn({ data: { slugs: cfg.slugs } }),
-    staleTime: 60_000,
-  });
+  const startFn = useServerFn(startExamAttempt);
+  const submitFn = useServerFn(submitExamAttempt);
 
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState(false);
-  const [seed, setSeed] = useState(0);
-  const [results, setResults] = useState<Record<string, { correct: boolean; correct_answer: string }>>({});
+  const [attempt, setAttempt] = useState<Awaited<ReturnType<typeof startFn>> | null>(null);
+  const [results, setResults] = useState<Record<string, boolean>>({});
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const questions = useMemo(() => {
-    const list = [...(q.data?.questions ?? [])];
-    // deterministic shuffle per seed
-    const rand = mulberry32(seed || 1);
-    for (let i = list.length - 1; i > 0; i--) {
-      const j = Math.floor(rand() * (i + 1));
-      [list[i], list[j]] = [list[j], list[i]];
-    }
-    return list.slice(0, 25);
-  }, [q.data, seed]);
+  const start = useMutation({
+    mutationFn: () => startFn({ data: { exam } }),
+    onSuccess: (value) => {
+      setAttempt(value);
+      setAnswers({});
+      setResults({});
+      setSubmitted(false);
+      setActionError(null);
+    },
+    onError: (error) => setActionError(error.message),
+  });
+  const submit = useMutation({
+    mutationFn: () => {
+      if (!attempt) throw new Error("Start an exam attempt first.");
+      return submitFn({ data: { attemptId: attempt.attemptId, answers } });
+    },
+    onSuccess: (value) => {
+      setResults(value.results);
+      setSubmitted(true);
+      setActionError(null);
+    },
+    onError: (error) => setActionError(error.message),
+  });
 
-  const score = questions.reduce((s, qq) => s + (results[qq.id]?.correct ? 1 : 0), 0);
+  const questions = useMemo(() => attempt?.questions ?? [], [attempt]);
+  const score = questions.reduce((sum, question) => sum + (results[question.id] ? 1 : 0), 0);
   const pct = questions.length ? Math.round((score / questions.length) * 100) : 0;
-  const incorrect = submitted ? questions.filter((qq) => !results[qq.id]?.correct) : [];
-  const unanswered = submitted ? questions.filter((qq) => !answers[qq.id]) : [];
+  const incorrect = submitted ? questions.filter((question) => results[question.id] === false) : [];
+  const unanswered = submitted ? questions.filter((question) => !answers[question.id]) : [];
+
+  function resetAttempt() {
+    setAttempt(null);
+    setAnswers({});
+    setResults({});
+    setSubmitted(false);
+    setActionError(null);
+  }
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 md:px-6 page-enter">
@@ -100,7 +118,7 @@ function ExamPrep() {
             <Select
               value={exam}
               onValueChange={(v) => {
-                setAnswers({}); setSubmitted(false); setSeed((s) => s + 1);
+                resetAttempt();
                 navigate({ search: { exam: v as ExamId } });
               }}
             >
@@ -119,7 +137,7 @@ function ExamPrep() {
               key={id}
               to="/learn/exam-prep"
               search={{ exam: id }}
-              onClick={() => { setAnswers({}); setSubmitted(false); setSeed((s) => s + 1); }}
+              onClick={resetAttempt}
               className={`hidden sm:inline-flex rounded-full border px-3.5 py-1.5 text-sm font-medium transition ${
                 id === exam
                   ? "bg-[var(--color-primary)] text-white border-transparent shadow"
@@ -145,12 +163,14 @@ function ExamPrep() {
           <span className="mr-2 inline-flex items-center gap-1 rounded-full bg-[color-mix(in_oklab,var(--color-primary)_12%,white)] px-2.5 py-1 text-xs font-semibold text-[var(--color-primary)]">
             <Filter className="size-3" /> {cfg.label}
           </span>
-          {q.isLoading ? "Loading questions…" : `${questions.length} questions · pass mark 80%`}
+          {attempt ? `${questions.length} questions · pass mark 80%` : "Start an attempt to load a randomized question set."}
         </div>
         <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => { setAnswers({}); setSubmitted(false); setResults({}); setSeed((s) => s + 1); }}>
-            <RefreshCw className="size-4" /> Reshuffle
-          </Button>
+          {!attempt && (
+            <Button size="sm" onClick={() => start.mutate()} disabled={start.isPending}>
+              {start.isPending ? "Starting…" : "Start exam"}
+            </Button>
+          )}
           {submitted && (
             <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold ${pct >= 80 ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
               <Award className="size-4" /> {score}/{questions.length} · {pct}%
@@ -158,6 +178,18 @@ function ExamPrep() {
           )}
         </div>
       </div>
+
+      {actionError && (
+        <p role="alert" className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+          {actionError}
+        </p>
+      )}
+
+      {!attempt && (
+        <Card className="mt-4 p-6 text-center text-sm text-muted-foreground">
+          Your question set is selected when you start. You can resume an unfinished attempt if you return later.
+        </Card>
+      )}
 
       <div className="mt-4 grid gap-4">
         {submitted && (
@@ -172,7 +204,7 @@ function ExamPrep() {
                   {questions.length - incorrect.length} correct · {incorrect.length - unanswered.length} wrong · {unanswered.length} skipped
                 </p>
               </div>
-              <Button size="sm" variant="outline" onClick={() => { setAnswers({}); setSubmitted(false); setResults({}); setSeed((s) => s + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
+              <Button size="sm" variant="outline" onClick={() => start.mutate()} disabled={start.isPending}>
                 <RefreshCw className="size-4" /> Retake {cfg.label}
               </Button>
             </div>
@@ -197,8 +229,7 @@ function ExamPrep() {
         )}
         {questions.map((qq, idx) => {
           const chosen = answers[qq.id];
-          const correct = results[qq.id]?.correct_answer;
-          const isRight = submitted && chosen === correct;
+          const isRight = submitted && results[qq.id] === true;
           const isSkipped = submitted && !chosen;
           return (
             <Card key={qq.id} className="p-5">
@@ -220,8 +251,7 @@ function ExamPrep() {
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 {(qq.choices as string[]).map((c: string) => {
                   const isChosen = chosen === c;
-                  const isCorrect = submitted && c === correct;
-                  const isWrong = submitted && isChosen && c !== correct;
+                  const isWrong = submitted && isChosen && results[qq.id] === false;
                   return (
                     <button
                       key={c}
@@ -229,9 +259,7 @@ function ExamPrep() {
                       disabled={submitted}
                       onClick={() => setAnswers((a) => ({ ...a, [qq.id]: c }))}
                       className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm transition ${
-                        isCorrect
-                          ? "border-emerald-400 bg-emerald-50"
-                          : isWrong
+                        isWrong
                           ? "border-rose-400 bg-rose-50"
                           : isChosen
                           ? "border-[var(--color-primary)] bg-[color-mix(in_oklab,var(--color-primary)_10%,white)]"
@@ -239,7 +267,6 @@ function ExamPrep() {
                       }`}
                     >
                       <span>{c}</span>
-                      {isCorrect && <CheckCircle2 className="size-4 text-emerald-600" />}
                       {isWrong && <XCircle className="size-4 text-rose-600" />}
                     </button>
                   );
@@ -247,11 +274,12 @@ function ExamPrep() {
               </div>
               {submitted && (
                 <div className="mt-4 rounded-lg border bg-muted/40 p-3 text-sm">
-                  <div className="font-semibold text-foreground">Explanation</div>
-                  <p className="mt-1 text-muted-foreground">
-                    The correct answer is <span className="font-medium text-foreground">{correct}</span>.
-                    {isRight ? " Nice — you got this one." : isSkipped ? " You skipped this question." : ` You picked "${chosen}".`}
-                    {" "}Revisit the module for deeper context and worked examples.
+                  <p className="text-muted-foreground">
+                    {isRight
+                      ? "Correct. Revisit the module to reinforce the concept."
+                      : isSkipped
+                        ? "You skipped this question. Revisit the module and try another practice set."
+                        : "Incorrect. The answer key is not revealed after submission; revisit the module to review the concept."}
                   </p>
                   {qq.module_slug && (
                     <Link
@@ -269,21 +297,17 @@ function ExamPrep() {
         })}
       </div>
 
-      {questions.length > 0 && (
+      {attempt && questions.length > 0 && (
         <div className="mt-6 flex justify-end">
           {!submitted ? (
             <Button
-              onClick={async () => {
-                const r = await gradeFn({ data: { answers } });
-                setResults(r.results);
-                setSubmitted(true);
-              }}
-              disabled={Object.keys(answers).length < questions.length}
+              onClick={() => submit.mutate()}
+              disabled={submit.isPending || Object.keys(answers).length !== questions.length}
             >
-              Submit exam
+              {submit.isPending ? "Scoring…" : "Submit exam"}
             </Button>
           ) : (
-            <Button variant="outline" onClick={() => { setAnswers({}); setSubmitted(false); setResults({}); setSeed((s) => s + 1); }}>
+            <Button variant="outline" onClick={() => start.mutate()} disabled={start.isPending}>
               Retake
             </Button>
           )}
@@ -291,14 +315,4 @@ function ExamPrep() {
       )}
     </div>
   );
-}
-
-function mulberry32(a: number) {
-  return function () {
-    a |= 0; a = (a + 0x6D2B79F5) | 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }

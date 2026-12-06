@@ -38,6 +38,7 @@ import { Route as AuthenticatedLearnIndexRouteImport } from './routes/_authentic
 import { Route as AuthenticatedInterviewIndexRouteImport } from './routes/_authenticated/interview/index'
 import { Route as JobsJobIdApplyRouteImport } from './routes/jobs.$jobId.apply'
 import { Route as JobsJobIdAppliedRouteImport } from './routes/jobs.$jobId.applied'
+import { Route as ApiCronPruneAuditLogsRouteImport } from './routes/api/cron/prune-audit-logs'
 import { Route as AuthenticatedMyApplicationsAppIdRouteImport } from './routes/_authenticated/my-applications.$appId'
 import { Route as AuthenticatedInterviewSetupRouteImport } from './routes/_authenticated/interview/setup'
 import { Route as AuthenticatedInterviewHistoryRouteImport } from './routes/_authenticated/interview/history'
@@ -213,6 +214,11 @@ const JobsJobIdAppliedRoute = JobsJobIdAppliedRouteImport.update({
   id: '/applied',
   path: '/applied',
   getParentRoute: () => JobsJobIdRoute,
+} as any)
+const ApiCronPruneAuditLogsRoute = ApiCronPruneAuditLogsRouteImport.update({
+  id: '/api/cron/prune-audit-logs',
+  path: '/api/cron/prune-audit-logs',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedMyApplicationsAppIdRoute =
   AuthenticatedMyApplicationsAppIdRouteImport.update({
@@ -421,6 +427,7 @@ export interface FileRoutesByFullPath {
   '/interview/history': typeof AuthenticatedInterviewHistoryRoute
   '/interview/setup': typeof AuthenticatedInterviewSetupRoute
   '/my-applications/$appId': typeof AuthenticatedMyApplicationsAppIdRoute
+  '/api/cron/prune-audit-logs': typeof ApiCronPruneAuditLogsRoute
   '/jobs/$jobId/applied': typeof JobsJobIdAppliedRoute
   '/jobs/$jobId/apply': typeof JobsJobIdApplyRoute
   '/interview/': typeof AuthenticatedInterviewIndexRoute
@@ -478,6 +485,7 @@ export interface FileRoutesByTo {
   '/interview/history': typeof AuthenticatedInterviewHistoryRoute
   '/interview/setup': typeof AuthenticatedInterviewSetupRoute
   '/my-applications/$appId': typeof AuthenticatedMyApplicationsAppIdRoute
+  '/api/cron/prune-audit-logs': typeof ApiCronPruneAuditLogsRoute
   '/jobs/$jobId/applied': typeof JobsJobIdAppliedRoute
   '/jobs/$jobId/apply': typeof JobsJobIdApplyRoute
   '/interview': typeof AuthenticatedInterviewIndexRoute
@@ -537,6 +545,7 @@ export interface FileRoutesById {
   '/_authenticated/interview/history': typeof AuthenticatedInterviewHistoryRoute
   '/_authenticated/interview/setup': typeof AuthenticatedInterviewSetupRoute
   '/_authenticated/my-applications/$appId': typeof AuthenticatedMyApplicationsAppIdRoute
+  '/api/cron/prune-audit-logs': typeof ApiCronPruneAuditLogsRoute
   '/jobs/$jobId/applied': typeof JobsJobIdAppliedRoute
   '/jobs/$jobId/apply': typeof JobsJobIdApplyRoute
   '/_authenticated/interview/': typeof AuthenticatedInterviewIndexRoute
@@ -596,6 +605,7 @@ export interface FileRouteTypes {
     | '/interview/history'
     | '/interview/setup'
     | '/my-applications/$appId'
+    | '/api/cron/prune-audit-logs'
     | '/jobs/$jobId/applied'
     | '/jobs/$jobId/apply'
     | '/interview/'
@@ -653,6 +663,7 @@ export interface FileRouteTypes {
     | '/interview/history'
     | '/interview/setup'
     | '/my-applications/$appId'
+    | '/api/cron/prune-audit-logs'
     | '/jobs/$jobId/applied'
     | '/jobs/$jobId/apply'
     | '/interview'
@@ -711,6 +722,7 @@ export interface FileRouteTypes {
     | '/_authenticated/interview/history'
     | '/_authenticated/interview/setup'
     | '/_authenticated/my-applications/$appId'
+    | '/api/cron/prune-audit-logs'
     | '/jobs/$jobId/applied'
     | '/jobs/$jobId/apply'
     | '/_authenticated/interview/'
@@ -738,6 +750,7 @@ export interface RootRouteChildren {
   LearnExamPrepRoute: typeof LearnExamPrepRoute
   CompaniesIndexRoute: typeof CompaniesIndexRoute
   JobsIndexRoute: typeof JobsIndexRoute
+  ApiCronPruneAuditLogsRoute: typeof ApiCronPruneAuditLogsRoute
   ApiPublicHooksSyncExternalJobsRoute: typeof ApiPublicHooksSyncExternalJobsRoute
 }
 
@@ -945,6 +958,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/jobs/$jobId/applied'
       preLoaderRoute: typeof JobsJobIdAppliedRouteImport
       parentRoute: typeof JobsJobIdRoute
+    }
+    '/api/cron/prune-audit-logs': {
+      id: '/api/cron/prune-audit-logs'
+      path: '/api/cron/prune-audit-logs'
+      fullPath: '/api/cron/prune-audit-logs'
+      preLoaderRoute: typeof ApiCronPruneAuditLogsRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_authenticated/my-applications/$appId': {
       id: '/_authenticated/my-applications/$appId'
@@ -1336,6 +1356,7 @@ const rootRouteChildren: RootRouteChildren = {
   LearnExamPrepRoute: LearnExamPrepRoute,
   CompaniesIndexRoute: CompaniesIndexRoute,
   JobsIndexRoute: JobsIndexRoute,
+  ApiCronPruneAuditLogsRoute: ApiCronPruneAuditLogsRoute,
   ApiPublicHooksSyncExternalJobsRoute: ApiPublicHooksSyncExternalJobsRoute,
 }
 export const routeTree = rootRouteImport

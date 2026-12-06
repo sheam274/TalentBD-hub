@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { employerListJobs, employerUpsertJob, employerDeleteJob } from "@/lib/employer.functions";
+import { getMyCompany, employerListJobs, employerUpsertJob, employerDeleteJob } from "@/lib/employer.functions";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -15,7 +15,7 @@ const empty = {
   job_title: "",
   description: "",
   is_remote: false,
-  is_live: true,
+  is_live: false,
   salary_range: "",
   requirements: [] as string[],
   discipline: "",
@@ -30,8 +30,11 @@ function Page() {
   const listFn = useServerFn(employerListJobs);
   const upFn = useServerFn(employerUpsertJob);
   const delFn = useServerFn(employerDeleteJob);
+  const companyFn = useServerFn(getMyCompany);
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["emp-jobs"], queryFn: () => listFn() });
+  const company = useQuery({ queryKey: ["my-company"], queryFn: () => companyFn() });
+  const isVerified = (company.data as any)?.company?.verification_status === "verified";
   const [form, setForm] = useState<any>(null);
 
   const save = useMutation({
@@ -41,7 +44,11 @@ function Page() {
         : form.requirements;
       return upFn({ data: { ...form, requirements: reqs } });
     },
-    onSuccess: () => { toast.success("Saved"); setForm(null); qc.invalidateQueries({ queryKey: ["emp-jobs"] }); },
+    onSuccess: (result) => {
+      toast.success(result.requiresVerification ? "Saved as a private draft. Verify your company before publishing." : "Saved");
+      setForm(null);
+      qc.invalidateQueries({ queryKey: ["emp-jobs"] });
+    },
     onError: (e: any) => toast.error(e.message),
   });
   const remove = useMutation({
@@ -55,12 +62,17 @@ function Page() {
         <h1 className="text-2xl font-bold">My jobs</h1>
         <button onClick={() => setForm({ ...empty })} className="rounded-md bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground">+ New job</button>
       </header>
+      {!isVerified && (
+        <p className="mt-3 rounded-md border bg-amber-50 p-3 text-sm text-amber-900">
+          Company verification is pending. You can prepare drafts, but jobs stay private until an admin approves the company.
+        </p>
+      )}
       <div className="mt-5 space-y-2">
         {(q.data ?? []).map((j: any) => (
           <div key={j.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-white p-3">
             <div>
               <div className="font-semibold">{j.job_title}</div>
-              <div className="text-xs text-muted-foreground">{j.location ?? (j.is_remote ? "Remote" : "—")} · {j.is_live ? "Live" : "Draft"}</div>
+              <div className="text-xs text-muted-foreground">{j.location ?? (j.is_remote ? "Remote" : "—")} · {j.is_live ? "Live" : !isVerified ? "Private · verification pending" : "Draft"}</div>
             </div>
             <div className="flex gap-2">
               <button onClick={() => setForm({ ...j, requirements: (j.requirements ?? []).join(", ") })} className="rounded-md border px-3 py-1.5 text-xs">Edit</button>
@@ -93,8 +105,9 @@ function Page() {
             </In>
             <div className="mt-2 flex items-center gap-4 text-sm">
               <label className="flex items-center gap-2"><input type="checkbox" checked={!!form.is_remote} onChange={(e) => setForm({ ...form, is_remote: e.target.checked })} /> Remote</label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={!!form.is_live} onChange={(e) => setForm({ ...form, is_live: e.target.checked })} /> Live</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={!!form.is_live} disabled={!isVerified} onChange={(e) => setForm({ ...form, is_live: e.target.checked })} /> Live</label>
             </div>
+            {!isVerified && <p className="mt-2 text-xs text-muted-foreground">Publishing is enabled after your company passes admin verification.</p>}
             <div className="mt-4 flex gap-2">
               <button onClick={() => save.mutate()} disabled={!form.job_title} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Save</button>
               <button onClick={() => setForm(null)} className="rounded-md border px-4 py-2 text-sm">Cancel</button>

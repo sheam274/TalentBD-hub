@@ -5,5 +5,11 @@
   "installCommand": "npm install",
   "env": {
     "TANSTACK_START_TARGET": "vercel"
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/prune-audit-logs",
+      "schedule": "17 3 * * *"
+    }
+  ]
 }

@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
-import { adminDeleteCompany, adminListCompanies, adminUpsertCompany } from "@/lib/jobs.functions";
+import { adminDeleteCompany, adminListCompanies, adminReviewCompany, adminUpsertCompany } from "@/lib/jobs.functions";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/admin/companies")({
@@ -16,6 +16,7 @@ function AdminCompanies() {
   const listFn = useServerFn(adminListCompanies);
   const upFn = useServerFn(adminUpsertCompany);
   const delFn = useServerFn(adminDeleteCompany);
+  const reviewFn = useServerFn(adminReviewCompany);
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin-companies"], queryFn: () => listFn() });
   const [form, setForm] = useState<any>(empty);
@@ -31,6 +32,14 @@ function AdminCompanies() {
   const del = useMutation({
     mutationFn: (id: string) => delFn({ data: { id } }),
     onSuccess: () => { toast.success("Deleted"); qc.invalidateQueries({ queryKey: ["admin-companies"] }); },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const review = useMutation({
+    mutationFn: (input: { companyId: string; decision: "verified" | "rejected" }) => reviewFn({ data: input }),
+    onSuccess: (_result, input) => {
+      toast.success(input.decision === "verified" ? "Company verified" : "Company rejected");
+      qc.invalidateQueries({ queryKey: ["admin-companies"] });
+    },
     onError: (e: any) => toast.error(e.message),
   });
 
@@ -107,6 +116,7 @@ function AdminCompanies() {
                     <th className="px-3 py-2">Industry</th>
                     <th className="px-3 py-2">Location</th>
                     <th className="px-3 py-2">Website</th>
+                    <th className="px-3 py-2">Verification</th>
                     <th className="px-3 py-2 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -122,7 +132,29 @@ function AdminCompanies() {
                       <td className="px-3 py-2">
                         {c.website ? <a href={c.website} target="_blank" rel="noreferrer" className="text-primary underline">Visit</a> : "—"}
                       </td>
+                      <td className="px-3 py-2">
+                        <div className="font-medium capitalize">{c.verification_status}</div>
+                        <div className="text-xs text-muted-foreground">{c.verificationRequest?.business_email ?? "No business email submitted"}</div>
+                      </td>
                       <td className="px-3 py-2 text-right">
+                        {c.verification_status !== "verified" && (
+                          <button
+                            disabled={review.isPending || !c.verificationRequest?.business_email || !c.website}
+                            onClick={() => review.mutate({ companyId: c.id, decision: "verified" })}
+                            className="rounded-md border px-3 py-1 text-xs mr-2 disabled:opacity-50"
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {c.verification_status !== "rejected" && (
+                          <button
+                            disabled={review.isPending}
+                            onClick={() => review.mutate({ companyId: c.id, decision: "rejected" })}
+                            className="rounded-md border px-3 py-1 text-xs mr-2 text-destructive disabled:opacity-50"
+                          >
+                            Reject
+                          </button>
+                        )}
                         <button onClick={() => setForm(c)} className="rounded-md border px-3 py-1 text-xs mr-2">Edit</button>
                         <button onClick={() => { if (confirm(`Delete ${c.name}?`)) del.mutate(c.id); }} className="rounded-md border px-3 py-1 text-xs text-destructive">Delete</button>
                       </td>

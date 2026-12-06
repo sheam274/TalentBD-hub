@@ -51,7 +51,14 @@ function Companies() {
               <div className="flex items-center gap-3">
                 <CompanyLogo name={c.name} url={c.logo_url} website={c.website} size={48} />
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-base font-semibold group-hover:underline truncate">{c.name}</h2>
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <h2 className="text-base font-semibold group-hover:underline truncate">{c.name}</h2>
+                    {c.verification_status === "verified" && (
+                      <span className="shrink-0 rounded-full border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
+                        Verified
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-muted-foreground truncate">
                     {[c.industry, c.location].filter(Boolean).join(" · ") || "—"}
                   </p>

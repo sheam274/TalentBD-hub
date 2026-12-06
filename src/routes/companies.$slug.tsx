@@ -55,7 +55,14 @@ function CompanyDetail() {
         <header className="mt-4 glass rounded-2xl p-5 sm:p-6 md:p-8 flex flex-col md:flex-row gap-5 md:gap-6">
           <CompanyLogo name={company.name} url={company.logo_url} website={company.website} size={96} className="!rounded-2xl" />
           <div className="min-w-0 flex-1">
-            <h1 className="text-2xl sm:text-3xl font-bold break-words">{company.name}</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl sm:text-3xl font-bold break-words">{company.name}</h1>
+              {"verification_status" in company && company.verification_status === "verified" && (
+                <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">
+                  Verified employer
+                </span>
+              )}
+            </div>
             <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
               {company.industry && <span className="inline-flex items-center gap-1"><Building2 className="size-4" />{company.industry}</span>}
               {company.location && <span className="inline-flex items-center gap-1"><MapPin className="size-4" />{company.location}</span>}

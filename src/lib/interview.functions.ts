@@ -5,13 +5,13 @@ import type { Json } from "@/integrations/supabase/types";
 import { callAiProvider } from "./ai-provider.server";
 import { consumeAiUsage } from "./ai-usage.server";
 
-async function callAI(system: string, user: string): Promise<string> {
+async function callAI(system: string, user: string, userId: string): Promise<string> {
   const { response: res } = await callAiProvider(
     [
       { role: "system", content: system },
       { role: "user", content: user },
     ],
-    { operation: "interview.callAI", maxTokens: 2048, json: true },
+    { operation: "interview.callAI", maxTokens: 2048, json: true, userId },
   );
   if (res.status === 429) throw new Error("AI rate limit. Please retry shortly.");
   if (res.status === 402) throw new Error("AI credits exhausted. Please contact support.");
@@ -64,13 +64,13 @@ export const startInterview = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     if (!(await consumeAiUsage(context.userId, "interview_start")))
       throw new Error("Interview creation limit reached. Try again later.");
-    const { supabase, userId } = context;
+    const { userId } = context;
     const isMcq = data.mode === "mcq";
     const system = `You are an interview question generator. Output ONLY valid JSON.`;
     const user = isMcq
       ? `Generate ${data.count} multiple-choice interview questions for a "${data.role}" role in ${data.discipline} at ${data.difficulty} difficulty. Return JSON: {"questions":[{"prompt":"...","choices":["A","B","C","D"],"correct":"A","topic":"..."}]}`
       : `Generate ${data.count} open-ended interview questions for a "${data.role}" role in ${data.discipline} at ${data.difficulty} difficulty. Mix technical and behavioral. Return JSON: {"questions":[{"prompt":"...","topic":"..."}]}`;
-    const raw = await callAI(system, user);
+    const raw = await callAI(system, user, userId);
     const parsed = GeneratedQuestionsSchema.parse(parseJSON<unknown>(raw));
     const questions = parsed.questions.slice(0, data.count).map((question) => {
       if (
@@ -82,7 +82,8 @@ export const startInterview = createServerFn({ method: "POST" })
       return question;
     });
 
-    const { data: session, error: sErr } = await supabase
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: session, error: sErr } = await supabaseAdmin
       .from("interview_sessions")
       .insert({
         user_id: userId,
@@ -105,7 +106,7 @@ export const startInterview = createServerFn({ method: "POST" })
       correct_answer: q.correct ?? null,
       expected_topic: q.topic ?? null,
     }));
-    const { error: qErr } = await supabase.from("interview_questions").insert(rows);
+    const { error: qErr } = await supabaseAdmin.from("interview_questions").insert(rows);
     if (qErr) throw new Error(qErr.message);
     return { sessionId: session.id };
   });
@@ -158,11 +159,12 @@ export const submitAnswer = createServerFn({ method: "POST" })
       throw new Error("Question does not belong to this session");
     const { data: sess } = await supabase
       .from("interview_sessions")
-      .select("id, role, difficulty")
+      .select("id, role, difficulty, status")
       .eq("id", q.session_id)
       .eq("user_id", userId)
       .maybeSingle();
     if (!sess) throw new Error("Not your session");
+    if (sess.status !== "in_progress") throw new Error("This interview session is already complete.");
 
     let score = 0;
     let feedback = "";
@@ -179,7 +181,7 @@ export const submitAnswer = createServerFn({ method: "POST" })
         throw new Error("Interview evaluation limit reached. Try again later.");
       const system = `You are a strict but fair interview evaluator. Output ONLY valid JSON.`;
       const user = `Question: "${q.prompt}"\nCandidate answer: "${data.answer}"\nRole: ${sess.role}, Difficulty: ${sess.difficulty}.\nScore 0-10 (10 = excellent). Return JSON: {"score":0-10,"feedback":"...","strengths":"...","weaknesses":"..."}`;
-      const raw = await callAI(system, user);
+      const raw = await callAI(system, user, userId);
       const parsed = EvaluationSchema.parse(parseJSON<unknown>(raw));
       score = Math.max(0, Math.min(10, Math.round(parsed.score)));
       feedback = parsed.feedback ?? "";
@@ -187,7 +189,7 @@ export const submitAnswer = createServerFn({ method: "POST" })
       weaknesses = parsed.weaknesses ?? "";
     }
 
-    const { error } = await supabase.from("interview_answers").upsert(
+    const { error } = await supabaseAdmin.from("interview_answers").upsert(
       {
         session_id: q.session_id,
         question_id: q.id,
@@ -209,61 +211,90 @@ export const finalizeInterview = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i: unknown) => z.object({ sessionId: z.string().uuid() }).parse(i))
   .handler(async ({ data, context }) => {
-    if (!(await consumeAiUsage(context.userId, "interview_finalize")))
-      throw new Error("Interview finalization limit reached. Try again later.");
     const { supabase, userId } = context;
-    const { data: sess } = await supabase
+    const { data: sess, error: sessionError } = await supabase
       .from("interview_sessions")
-      .select("*")
+      .select("id, role, status, score, overall_feedback, total_questions")
       .eq("id", data.sessionId)
       .eq("user_id", userId)
       .maybeSingle();
+    if (sessionError) throw new Error(sessionError.message);
     if (!sess) throw new Error("Session not found");
-    const { data: answers } = await supabase
-      .from("interview_answers")
-      .select("score, feedback")
-      .eq("session_id", data.sessionId);
+
+    if (sess.status === "completed") {
+      const { data: completed, error } = await supabase.rpc("finalize_interview", {
+        p_session_id: data.sessionId,
+        p_overall_feedback: sess.overall_feedback ?? "",
+      });
+      if (error) throw new Error(error.message);
+      return parseInterviewFinalization(completed);
+    }
+    if (sess.status !== "in_progress") throw new Error("Interview session cannot be finalized.");
+
+    const [{ data: questions, error: questionError }, { data: answers, error: answerError }] = await Promise.all([
+      supabase.from("interview_questions").select("id").eq("session_id", data.sessionId),
+      supabase.from("interview_answers")
+        .select("question_id, score, feedback")
+        .eq("session_id", data.sessionId),
+    ]);
+    if (questionError) throw new Error(questionError.message);
+    if (answerError) throw new Error(answerError.message);
+    const expected = questions ?? [];
     const list = answers ?? [];
-    const total = sess.total_questions || list.length || 1;
-    const sum = list.reduce((a, b) => a + (b.score ?? 0), 0);
-    const pct = Math.round((sum / (total * 10)) * 100);
+    if (
+      expected.length === 0 ||
+      expected.length !== sess.total_questions ||
+      list.length !== expected.length ||
+      list.some((answer) => answer.score === null) ||
+      new Set(list.map((answer) => answer.question_id)).size !== expected.length ||
+      expected.some((question) => !list.some((answer) => answer.question_id === question.id))
+    ) {
+      throw new Error("Answer every interview question before finalizing.");
+    }
+    if (!(await consumeAiUsage(userId, "interview_finalize"))) {
+      throw new Error("Interview finalization limit reached. Try again later.");
+    }
+    const pct = Math.round(
+      (list.reduce((sum, answer) => sum + (answer.score ?? 0), 0) / (expected.length * 10)) * 100,
+    );
 
     let overall = "";
     try {
       const raw = await callAI(
         "You write concise interview feedback. 3-4 sentences.",
         `Role: ${sess.role}. Score: ${pct}%. Per-question feedback: ${list.map((a) => a.feedback).join(" | ")}`,
+        userId,
       );
       overall = raw.trim();
-    } catch {
+    } catch (error) {
+      console.error("Interview summary generation failed", error);
       overall = `You scored ${pct}%.`;
     }
 
-    await supabase
-      .from("interview_sessions")
-      .update({
-        score: pct,
-        overall_feedback: overall,
-        status: "completed",
-        completed_at: new Date().toISOString(),
-      })
-      .eq("id", data.sessionId);
-
-    let credentialId: string | null = null;
-    if (pct >= 80) {
-      const { data: cred } = await supabase
-        .from("user_credentials")
-        .insert({
-          user_id: userId,
-          credential_name: `${sess.role} Interview — Certified`,
-          score: pct,
-        })
-        .select("id")
-        .maybeSingle();
-      credentialId = cred?.id ?? null;
-    }
-    return { score: pct, overall, passed: pct >= 80, credentialId };
+    const { data: finalized, error } = await supabase.rpc("finalize_interview", {
+      p_session_id: data.sessionId,
+      p_overall_feedback: overall,
+    });
+    if (error) throw new Error(error.message);
+    return parseInterviewFinalization(finalized);
   });
+
+function parseInterviewFinalization(value: unknown) {
+  const parsed = z.object({
+    score: z.number(),
+    overall: z.string(),
+    passed: z.boolean(),
+    credential_id: z.string().uuid().nullable(),
+    already_completed: z.boolean(),
+  }).parse(value);
+  return {
+    score: parsed.score,
+    overall: parsed.overall,
+    passed: parsed.passed,
+    credentialId: parsed.credential_id,
+    alreadyCompleted: parsed.already_completed,
+  };
+}
 
 export const listMySessions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

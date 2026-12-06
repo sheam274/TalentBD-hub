@@ -69,58 +69,97 @@ export const adminDeleteModule = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-export const getExamQuiz = createServerFn({ method: "GET" })
-  .inputValidator(
-    (i: unknown) => z.object({ slugs: z.array(z.string().min(1).max(80).regex(/^[a-z0-9-]+$/)).min(1).max(20) }).parse(i),
-  )
-  .handler(async ({ data }) => {
+const examSlugs = {
+  "bb-ad-it": ["networking", "databases", "operating-systems", "data-structures", "algorithms", "cybersecurity"],
+  "govt-it": ["operating-systems", "networking", "databases", "web-development", "cybersecurity", "oop"],
+  "big-tech": ["data-structures", "algorithms", "system-design", "oop", "competitive-programming"],
+  all: [
+    "networking", "databases", "operating-systems", "data-structures", "algorithms",
+    "cybersecurity", "web-development", "system-design", "oop", "competitive-programming",
+    "machine-learning", "cloud-devops", "git-github",
+  ],
+} as const;
+
+const ExamKeySchema = z.enum(["bb-ad-it", "govt-it", "big-tech", "all"]);
+
+export const startExamAttempt = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: unknown) => z.object({ exam: ExamKeySchema }).parse(i))
+  .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: mods } = await supabaseAdmin
+    const { data: mods, error: moduleError } = await supabaseAdmin
       .from("learning_modules")
-      .select("id, section_slug, title")
-      .eq("discipline", "Computer Science")
-      .in("section_slug", data.slugs);
-    const modIds = (mods ?? []).map((m) => m.id);
-    if (modIds.length === 0) return { modules: [], questions: [] };
-    const { data: qs } = await supabaseAdmin
+      .select("id, discipline, section_slug, title")
+      .in("section_slug", examSlugs[data.exam]);
+    if (moduleError) throw new Error(moduleError.message);
+    const matchingModules = (mods ?? []).filter((module) =>
+      ["cse", "computer science"].includes(module.discipline.toLowerCase()),
+    );
+    const modIds = matchingModules.map((module) => module.id);
+    if (modIds.length === 0) throw new Error("No exam questions are available.");
+    const { data: qs, error: quizError } = await supabaseAdmin
       .from("skill_quizzes")
       .select("id, module_id, question, choices")
       .in("module_id", modIds);
-    const byId = new Map((mods ?? []).map((m) => [m.id, m]));
-    const questions = (qs ?? []).map((q) => ({
-      ...q,
-      module_slug: byId.get(q.module_id)?.section_slug ?? "",
-      module_title: byId.get(q.module_id)?.title ?? "",
-    }));
-    return { modules: mods ?? [], questions };
+    if (quizError) throw new Error(quizError.message);
+    if (!qs?.length) throw new Error("No exam questions are available.");
+    const byId = new Map(matchingModules.map((module) => [module.id, module]));
+    const candidates = [...qs];
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+    const { data: attempts, error: attemptError } = await supabaseAdmin.rpc("start_exam_attempt", {
+      p_user_id: context.userId,
+      p_exam_key: data.exam,
+      p_question_ids: candidates.slice(0, 25).map((question) => question.id),
+      p_attempt_limit: 3,
+      p_window_seconds: 86_400,
+    });
+    if (attemptError) throw new Error(attemptError.message);
+    const activeAttempt = attempts?.[0];
+    if (!activeAttempt) throw new Error("Unable to start an exam attempt.");
+    const { data: attemptQuestions, error: questionError } = await supabaseAdmin
+      .from("skill_quizzes")
+      .select("id, module_id, question, choices")
+      .in("id", activeAttempt.question_ids);
+    if (questionError) throw new Error(questionError.message);
+    const questionOrder = new Map(activeAttempt.question_ids.map((id, index) => [id, index]));
+    const questions = (attemptQuestions ?? [])
+      .sort((a, b) => (questionOrder.get(a.id) ?? 0) - (questionOrder.get(b.id) ?? 0))
+      .map((question) => ({
+        ...question,
+        module_slug: byId.get(question.module_id)?.section_slug ?? "",
+        module_title: byId.get(question.module_id)?.title ?? "",
+      }));
+    if (questions.length !== activeAttempt.question_ids.length) {
+      throw new Error("The active exam attempt contains unavailable questions.");
+    }
+    return { attemptId: activeAttempt.attempt_id, questions };
   });
 
-export const gradeExamQuiz = createServerFn({ method: "POST" })
+export const submitExamAttempt = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
     (i: unknown) =>
       z.object({
-        answers: z.record(z.string().uuid(), z.string().min(1).max(1000)).refine(
-          (answers) => Object.keys(answers).length <= 25,
-          "Submit no more than 25 answers at a time.",
-        ),
+        attemptId: z.string().uuid(),
+        answers: z.record(z.string().uuid(), z.string().min(1).max(1000)),
       }).parse(i),
   )
-  .handler(async ({ data }) => {
-    const ids = Object.keys(data.answers);
-    if (ids.length === 0) return { results: {} as Record<string, { correct: boolean; correct_answer: string }> };
+  .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: qs, error } = await supabaseAdmin
-      .from("skill_quizzes")
-      .select("id, correct_answer")
-      .in("id", ids);
+    const { data: result, error } = await supabaseAdmin.rpc("grade_exam_attempt", {
+      p_user_id: context.userId,
+      p_attempt_id: data.attemptId,
+      p_answers: data.answers,
+    });
     if (error) throw new Error(error.message);
-    const results: Record<string, { correct: boolean; correct_answer: string }> = {};
-    for (const q of qs ?? []) {
-      results[q.id] = {
-        correct_answer: q.correct_answer,
-        correct: data.answers[q.id] === q.correct_answer,
-      };
-    }
-    return { results };
+    return z.object({
+      score: z.number(),
+      correct: z.number(),
+      total: z.number(),
+      passed: z.boolean(),
+      results: z.record(z.string().uuid(), z.boolean()),
+    }).parse(result);
   });
